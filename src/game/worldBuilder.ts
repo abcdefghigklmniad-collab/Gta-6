@@ -22,6 +22,7 @@ import {
   normalizeToHeight,
   upgradePropMaterials,
 } from './gltfLoader';
+import { WorldStreamingManager } from './worldStreaming';
 
 export interface TrafficLightNode {
   x: number;
@@ -45,7 +46,9 @@ export interface WildlifeActor {
 export interface WorldHandles {
   skyMat: THREE.ShaderMaterial;
   oceanMesh: THREE.Mesh;
-  oceanMat: THREE.MeshPhysicalMaterial;
+  oceanMat: THREE.MeshStandardMaterial;
+  oceanUniforms: { uTime: { value: number }; uStorm: { value: number } };
+  streaming: WorldStreamingManager;
   streetBulbMat: THREE.MeshBasicMaterial;
   skyscraperMat: THREE.MeshStandardMaterial;
   roadMaterials: THREE.MeshStandardMaterial[];
@@ -60,7 +63,7 @@ export interface WorldHandles {
   hemiLight: THREE.HemisphereLight;
   rimLight: THREE.DirectionalLight;
   clouds: THREE.Group;
-  bobbingProps: { mesh: THREE.Object3D; baseY: number; phase: number }[];
+  bobbingProps: { mesh: THREE.Object3D; baseY: number; phase: number; x: number; z: number }[];
 }
 
 export function buildCoastalWorld(
@@ -68,6 +71,8 @@ export function buildCoastalWorld(
   textures: TextureBundle,
   isSoftwareGl: boolean,
 ): WorldHandles {
+  const streaming = new WorldStreamingManager();
+
   // 1. Dynamic Sky Dome
   const skyMat = new THREE.ShaderMaterial({
     side: THREE.BackSide,
@@ -194,22 +199,42 @@ export function buildCoastalWorld(
   terrain.receiveShadow = true;
   scene.add(terrain);
 
-  // 4. Vast Horizon Ocean Surface with crisp Fresnel-style reflections
-  const oceanGeo = new THREE.PlaneGeometry(3600, 3600, 32, 32);
+  // 4. Vast Horizon Ocean Surface with GPU animated wave displacement (synced with waveHeightAt!)
+  const oceanUniforms = {
+    uTime: { value: 0 },
+    uStorm: { value: 0 },
+  };
+  const oceanGeo = new THREE.PlaneGeometry(3600, 3600, 64, 64);
   oceanGeo.rotateX(-Math.PI / 2);
-  const oceanMat = new THREE.MeshPhysicalMaterial({
+  const oceanMat = new THREE.MeshStandardMaterial({
     color: '#0b6e8a',
-    roughness: 0.11,
-    metalness: 0.42,
+    roughness: 0.14,
+    metalness: 0.48,
     normalMap: textures.waterNormal,
-    normalScale: new THREE.Vector2(0.38, 0.38),
-    clearcoat: 1.0,
-    clearcoatRoughness: 0.06,
-    reflectivity: 1.0,
-    envMapIntensity: 1.75,
+    normalScale: new THREE.Vector2(0.42, 0.42),
+    envMapIntensity: 1.65,
     transparent: true,
-    opacity: 0.88,
+    opacity: 0.9,
   });
+  oceanMat.onBeforeCompile = (shader) => {
+    shader.uniforms.uTime = oceanUniforms.uTime;
+    shader.uniforms.uStorm = oceanUniforms.uStorm;
+    shader.vertexShader = shader.vertexShader
+      .replace(
+        '#include <common>',
+        `#include <common>
+        uniform float uTime;
+        uniform float uStorm;`,
+      )
+      .replace(
+        '#include <begin_vertex>',
+        `#include <begin_vertex>
+        float wAmp = 0.22 + uStorm * 0.34;
+        float w1 = sin(transformed.x * 0.085 + uTime * 1.45) * cos(transformed.z * 0.065 + uTime * 1.15);
+        float w2 = sin((transformed.x - transformed.z) * 0.14 - uTime * 1.85) * 0.45;
+        transformed.y += (w1 + w2) * wAmp;`,
+      );
+  };
   const oceanMesh = new THREE.Mesh(oceanGeo, oceanMat);
   oceanMesh.position.y = WATER_Y;
   oceanMesh.receiveShadow = true;
@@ -373,8 +398,14 @@ export function buildCoastalWorld(
   });
 
   BUILDINGS.forEach((b) => {
+    // Skip solid shells for Club Mirage & Palms Diner (built as full walk-in interiors below!)
+    if ((b.x === 66 && b.z === -132) || (b.x === -152 && b.z === -32)) {
+      return;
+    }
+
     const baseY = Math.max(1.2, groundHeightAt(b.x, b.z));
     const g = new THREE.Group();
+    const detailGroup = new THREE.Group();
     g.position.set(b.x, baseY, b.z);
 
     if (b.style === 'skyscraper') {
@@ -392,7 +423,7 @@ export function buildCoastalWorld(
       top.castShadow = true;
       g.add(top);
 
-      // Crown accent ring + antenna mast
+      // Crown accent ring + antenna mast (LOD 0 detail)
       const crown = new THREE.Mesh(
         new THREE.BoxGeometry(b.w * 0.74, 1.4, b.d * 0.74),
         new THREE.MeshStandardMaterial({ color: b.accent ?? '#f59e0b', emissive: b.accent ?? '#f59e0b', emissiveIntensity: 0.35, roughness: 0.3 }),
@@ -400,7 +431,8 @@ export function buildCoastalWorld(
       crown.position.y = b.h + 0.4;
       const mast = new THREE.Mesh(new THREE.CylinderGeometry(0.25, 0.45, 16, 6), steelMat);
       mast.position.y = b.h + 8;
-      g.add(crown, mast);
+      detailGroup.add(crown, mast);
+      g.add(detailGroup);
     } else if (b.style === 'deco' || b.style === 'hotel') {
       const wallMat = new THREE.MeshStandardMaterial({
         map: textures.decoHotel,
@@ -435,7 +467,8 @@ export function buildCoastalWorld(
         new THREE.MeshStandardMaterial({ color: b.accent ?? '#14b8a6', roughness: 0.4 }),
       );
       awning.position.set(b.w * 0.5 + 1.4, 4.2, 0);
-      g.add(cap, neonFin, awning);
+      detailGroup.add(cap, neonFin, awning);
+      g.add(detailGroup);
     } else if (b.style === 'house') {
       const wallMat = new THREE.MeshStandardMaterial({
         map: textures.residentialWall,
@@ -446,7 +479,6 @@ export function buildCoastalWorld(
       base.position.y = b.h * 0.5;
       base.castShadow = true;
       base.receiveShadow = true;
-      // Pitched terracotta/coastal roof
       const roof = new THREE.Mesh(
         new THREE.ConeGeometry(Math.max(b.w, b.d) * 0.76, 4.2, 4),
         new THREE.MeshStandardMaterial({ color: b.accent ?? '#b45309', roughness: 0.8 }),
@@ -476,33 +508,51 @@ export function buildCoastalWorld(
     }
 
     scene.add(g);
+    streaming.register({
+      object: g,
+      x: b.x,
+      y: baseY + b.h * 0.5,
+      z: b.z,
+      radius: Math.max(b.w, b.h, b.d) * 0.72,
+      kind: 'building',
+      detailGroup: detailGroup.children.length > 0 ? detailGroup : undefined,
+    });
+    if (b.h >= 24) {
+      streaming.addOccluder({
+        minX: b.x - b.w * 0.5,
+        maxX: b.x + b.w * 0.5,
+        minZ: b.z - b.d * 0.5,
+        maxZ: b.z + b.d * 0.5,
+        height: b.h,
+      });
+    }
   });
 
-  // 8b. CASA SOLIS — Our Modern Luxury Oceanfront House (Walk-in Patio, Pool, Interior & Weapon Locker!)
+  // 8b. CASA SOLIS — Full Walk-In Luxury Oceanfront House (Living Room, Kitchen, Bedroom, Armory & Pool!)
   const casa = new THREE.Group();
-  casa.position.set(HOUSE_POS.x, Math.max(1.2, groundHeightAt(HOUSE_POS.x, HOUSE_POS.z)), HOUSE_POS.z);
+  const casaBaseY = Math.max(1.2, groundHeightAt(HOUSE_POS.x, HOUSE_POS.z));
+  casa.position.set(HOUSE_POS.x, casaBaseY, HOUSE_POS.z);
 
   const stuccoMat = new THREE.MeshStandardMaterial({ color: '#f8f5ef', roughness: 0.62, metalness: 0.04 });
   const cedarMat = new THREE.MeshStandardMaterial({ color: '#8b5a2b', roughness: 0.72, metalness: 0.05 });
   const marbleMat = new THREE.MeshStandardMaterial({ map: textures.marbleDeck, roughness: 0.28, metalness: 0.08 });
-  const casaGlassMat = new THREE.MeshPhysicalMaterial({
+  const hardwoodMat = new THREE.MeshStandardMaterial({ map: textures.hardwood, roughness: 0.42, metalness: 0.05 });
+  const casaGlassMat = new THREE.MeshStandardMaterial({
     color: '#bae6fd',
-    metalness: 0.25,
-    roughness: 0.06,
-    clearcoat: 1.0,
+    metalness: 0.35,
+    roughness: 0.08,
     transparent: true,
-    opacity: 0.42,
-    envMapIntensity: 1.9,
+    opacity: 0.36,
+    envMapIntensity: 1.75,
   });
   const warmGlowMat = new THREE.MeshBasicMaterial({ color: '#ffedd5' });
-  const poolMat = new THREE.MeshPhysicalMaterial({
+  const poolMat = new THREE.MeshStandardMaterial({
     map: textures.poolTile,
     color: '#06b6d4',
     emissive: '#0891b2',
-    emissiveIntensity: 0.35,
-    roughness: 0.08,
-    metalness: 0.2,
-    clearcoat: 1.0,
+    emissiveIntensity: 0.38,
+    roughness: 0.12,
+    metalness: 0.24,
   });
 
   // Travertine marble estate pad & driveway apron
@@ -511,86 +561,119 @@ export function buildCoastalWorld(
   pad.receiveShadow = true;
   casa.add(pad);
 
-  // Main residence ground-floor back volume (warm lit open-plan living room)
-  const mainVol = new THREE.Mesh(new THREE.BoxGeometry(14, 4.6, 22), stuccoMat);
-  mainVol.position.set(-9, 2.44, 0);
-  mainVol.castShadow = true;
-  mainVol.receiveShadow = true;
-  casa.add(mainVol);
+  // Interior hardwood floor spanning the walk-in open-plan ground level
+  const interiorFloor = new THREE.Mesh(new THREE.BoxGeometry(17.5, 0.08, 22.8), hardwoodMat);
+  interiorFloor.position.set(-6.5, 0.3, 0);
+  interiorFloor.receiveShadow = true;
+  casa.add(interiorFloor);
 
-  // Cantilevered upper floor overhanging the walk-in glass patio!
-  const upperVol = new THREE.Mesh(new THREE.BoxGeometry(20, 4.2, 24), stuccoMat);
-  upperVol.position.set(-5, 6.7, 0);
+  // Open-plan structural walls (back + north + south — entire EAST poolside stays wide open to walk straight in!)
+  const backWall = new THREE.Mesh(new THREE.BoxGeometry(1.4, 4.6, 24), stuccoMat);
+  backWall.position.set(-15.2, 2.55, 0);
+  backWall.castShadow = true;
+  backWall.receiveShadow = true;
+  const northWall = new THREE.Mesh(new THREE.BoxGeometry(18, 4.6, 1.4), stuccoMat);
+  northWall.position.set(-6.8, 2.55, -11.4);
+  northWall.castShadow = true;
+  const southWall = new THREE.Mesh(new THREE.BoxGeometry(18, 4.6, 1.4), stuccoMat);
+  southWall.position.set(-6.8, 2.55, 11.4);
+  southWall.castShadow = true;
+  casa.add(backWall, northWall, southWall);
+
+  // Cantilevered upper floor overhanging the walk-in glass patio
+  const upperVol = new THREE.Mesh(new THREE.BoxGeometry(21, 4.2, 24.4), stuccoMat);
+  upperVol.position.set(-5.0, 6.9, 0);
   upperVol.castShadow = true;
   upperVol.receiveShadow = true;
   casa.add(upperVol);
 
   // Cedar wood soffit ceiling + warm interior recessed light strips
-  const soffit = new THREE.Mesh(new THREE.BoxGeometry(10, 0.22, 22), cedarMat);
-  soffit.position.set(0.5, 4.55, 0);
-  const lightStrip = new THREE.Mesh(new THREE.BoxGeometry(0.45, 0.1, 18), warmGlowMat);
-  lightStrip.position.set(0.2, 4.42, 0);
-  casa.add(soffit, lightStrip);
+  const soffit = new THREE.Mesh(new THREE.BoxGeometry(20, 0.22, 22.4), cedarMat);
+  soffit.position.set(-5.0, 4.72, 0);
+  const lightStripA = new THREE.Mesh(new THREE.BoxGeometry(0.45, 0.08, 18), warmGlowMat);
+  lightStripA.position.set(-1.0, 4.58, 0);
+  const lightStripB = new THREE.Mesh(new THREE.BoxGeometry(0.45, 0.08, 18), warmGlowMat);
+  lightStripB.position.set(-9.5, 4.58, 0);
+  casa.add(soffit, lightStripA, lightStripB);
 
-  // Modern floor-to-ceiling tinted glass sliding wall facing the pool
-  const frontGlass = new THREE.Mesh(new THREE.BoxGeometry(0.2, 4.2, 18), casaGlassMat);
-  frontGlass.position.set(-2.0, 2.4, 0);
+  // Upper glass windows & balcony rail
   const upperGlass = new THREE.Mesh(new THREE.BoxGeometry(0.22, 3.2, 18), casaGlassMat);
-  upperGlass.position.set(5.05, 6.7, 0);
-  casa.add(frontGlass, upperGlass);
-
-  // Upper glass balcony rail
+  upperGlass.position.set(5.55, 6.9, 0);
   const balRail = new THREE.Mesh(new THREE.BoxGeometry(0.15, 1.0, 22), casaGlassMat);
-  balRail.position.set(7.2, 5.2, 0);
+  balRail.position.set(7.4, 5.2, 0);
   const balDeck = new THREE.Mesh(new THREE.BoxGeometry(2.8, 0.25, 24), marbleMat);
-  balDeck.position.set(6.0, 4.6, 0);
-  casa.add(balRail, balDeck);
+  balDeck.position.set(6.2, 4.7, 0);
+  casa.add(upperGlass, balRail, balDeck);
 
-  // Walk-in patio furniture (sectional sofa + coffee table + glowing rug)
-  const sofaBase = new THREE.Mesh(new THREE.BoxGeometry(2.2, 0.65, 5.4), new THREE.MeshStandardMaterial({ color: '#334155', roughness: 0.85 }));
-  sofaBase.position.set(0.8, 0.55, -4.5);
-  const sofaBack = new THREE.Mesh(new THREE.BoxGeometry(0.5, 1.2, 5.4), new THREE.MeshStandardMaterial({ color: '#475569', roughness: 0.85 }));
-  sofaBack.position.set(-0.05, 0.9, -4.5);
-  const table = new THREE.Mesh(new THREE.BoxGeometry(1.4, 0.45, 2.8), cedarMat);
-  table.position.set(3.2, 0.48, -4.5);
-  casa.add(sofaBase, sofaBack, table);
+  // LIVING ROOM: woven rug, media wall + glowing wide TV, cedar coffee table
+  const rug = new THREE.Mesh(
+    new THREE.BoxGeometry(6.8, 0.04, 7.6),
+    new THREE.MeshStandardMaterial({ color: '#d6cbb8', roughness: 0.95 }),
+  );
+  rug.position.set(-8.2, 0.35, -3.5);
+  const tvCredenza = new THREE.Mesh(new THREE.BoxGeometry(1.1, 0.85, 5.8), cedarMat);
+  tvCredenza.position.set(-13.8, 0.72, -3.5);
+  const tvScreen = new THREE.Mesh(
+    new THREE.BoxGeometry(0.14, 2.1, 4.4),
+    new THREE.MeshStandardMaterial({ color: '#0f172a', emissive: '#38bdf8', emissiveIntensity: 0.55, roughness: 0.15 }),
+  );
+  tvScreen.position.set(-14.2, 2.45, -3.5);
+  const sofaBase = new THREE.Mesh(new THREE.BoxGeometry(2.2, 0.65, 5.2), new THREE.MeshStandardMaterial({ color: '#334155', roughness: 0.85 }));
+  sofaBase.position.set(-6.5, 0.62, -3.5);
+  const sofaBack = new THREE.Mesh(new THREE.BoxGeometry(0.5, 1.2, 5.2), new THREE.MeshStandardMaterial({ color: '#475569', roughness: 0.85 }));
+  sofaBack.position.set(-5.6, 0.96, -3.5);
+  const coffeeTbl = new THREE.Mesh(new THREE.BoxGeometry(1.4, 0.45, 2.8), cedarMat);
+  coffeeTbl.position.set(-9.4, 0.55, -3.5);
+  casa.add(rug, tvCredenza, tvScreen, sofaBase, sofaBack, coffeeTbl);
 
-  // Glowing Tactical Weapon Locker Rack (all 7 weapons restocked here!)
+  // KITCHEN ISLAND & BAR STOOLS (north interior zone)
+  const island = new THREE.Mesh(new THREE.BoxGeometry(4.6, 1.15, 2.0), marbleMat);
+  island.position.set(-8.2, 0.88, 6.2);
+  const cabinet = new THREE.Mesh(new THREE.BoxGeometry(6.8, 1.1, 1.4), cedarMat);
+  cabinet.position.set(-13.7, 0.85, 6.5);
+  cabinet.rotation.y = Math.PI / 2;
+  casa.add(island, cabinet);
+  for (let s = 0; s < 3; s++) {
+    const stool = new THREE.Mesh(new THREE.CylinderGeometry(0.32, 0.34, 0.82, 8), steelMat);
+    stool.position.set(-9.6 + s * 1.4, 0.72, 4.6);
+    casa.add(stool);
+  }
+
+  // BEDROOM SUITE (south-back alcove with platform bed & warm bedside lamp)
+  const bedFrame = new THREE.Mesh(new THREE.BoxGeometry(3.2, 0.45, 2.8), cedarMat);
+  bedFrame.position.set(-11.2, 0.55, -8.5);
+  const mattress = new THREE.Mesh(new THREE.BoxGeometry(2.9, 0.35, 2.5), new THREE.MeshStandardMaterial({ color: '#f8fafc', roughness: 0.9 }));
+  mattress.position.set(-11.2, 0.92, -8.5);
+  const lampShade = new THREE.Mesh(new THREE.CylinderGeometry(0.28, 0.38, 0.45, 8), warmGlowMat);
+  lampShade.position.set(-13.4, 1.35, -9.8);
+  casa.add(bedFrame, mattress, lampShade);
+
+  // Glowing Tactical Weapon Locker Rack (all 7 weapons restocked right inside!)
   const lockerCab = new THREE.Mesh(
-    new THREE.BoxGeometry(1.2, 2.5, 3.2),
+    new THREE.BoxGeometry(1.3, 2.6, 3.4),
     new THREE.MeshStandardMaterial({ color: '#18181b', metalness: 0.72, roughness: 0.3 }),
   );
-  lockerCab.position.set(-1.1, 1.5, 6.8);
+  lockerCab.position.set(-1.6, 1.6, 8.2);
   const lockerGlow = new THREE.Mesh(
-    new THREE.BoxGeometry(0.18, 2.0, 2.6),
+    new THREE.BoxGeometry(0.2, 2.05, 2.7),
     new THREE.MeshBasicMaterial({ color: '#f59e0b' }),
   );
-  lockerGlow.position.set(-0.45, 1.5, 6.8);
+  lockerGlow.position.set(-0.9, 1.6, 8.2);
   casa.add(lockerCab, lockerGlow);
 
-  // Turquoise Infinity Swimming Pool + coping edge + sun loungers
+  // Turquoise Infinity Swimming Pool + coping edge
   const pool = new THREE.Mesh(new THREE.BoxGeometry(8.5, 0.14, 15.5), poolMat);
   pool.position.set(10.5, 0.28, 1.0);
   const poolLip = new THREE.Mesh(new THREE.BoxGeometry(9.6, 0.2, 16.6), stuccoMat);
   poolLip.position.set(10.5, 0.2, 1.0);
   casa.add(poolLip, pool);
 
-  // Poolside loungers
-  for (let i = 0; i < 3; i++) {
-    const chair = new THREE.Mesh(
-      new THREE.BoxGeometry(2.1, 0.32, 0.95),
-      new THREE.MeshStandardMaterial({ color: '#fef3c7', roughness: 0.75 }),
-    );
-    chair.position.set(10.5, 0.42, -10.0 + i * -2.2);
-    casa.add(chair);
-  }
-
   // Casa Solis warm neon accent entrance sign
   const signBar = new THREE.Mesh(
     new THREE.BoxGeometry(0.28, 0.45, 6.2),
     new THREE.MeshBasicMaterial({ color: '#f59e0b' }),
   );
-  signBar.position.set(5.1, 4.75, 0);
+  signBar.position.set(5.55, 4.95, 0);
   casa.add(signBar);
 
   // Subtle estate perimeter hedge
@@ -602,6 +685,100 @@ export function buildCoastalWorld(
   casa.add(h1, h2);
 
   scene.add(casa);
+  streaming.register({
+    object: casa,
+    x: HOUSE_POS.x,
+    y: casaBaseY + 4,
+    z: HOUSE_POS.z,
+    radius: 38,
+    kind: 'building',
+    alwaysVisible: true,
+  });
+
+  // 8c. WALK-IN INTERIOR: Club Mirage (Sunset Deco Strip, x=66, z=-132, wide open facing east +X)
+  const mirage = new THREE.Group();
+  const mBaseY = Math.max(1.2, groundHeightAt(66, -132));
+  mirage.position.set(66, mBaseY, -132);
+  const mirageWallMat = new THREE.MeshStandardMaterial({ color: '#1e1b2e', roughness: 0.52, metalness: 0.35 });
+  const neonPurple = new THREE.MeshBasicMaterial({ color: '#c084fc' });
+  const neonCyan = new THREE.MeshBasicMaterial({ color: '#22d3ee' });
+
+  const mFloor = new THREE.Mesh(
+    new THREE.BoxGeometry(22, 0.25, 32),
+    new THREE.MeshStandardMaterial({ color: '#0f0c1d', roughness: 0.14, metalness: 0.72 }),
+  );
+  mFloor.position.y = 0.12;
+  const mRoof = new THREE.Mesh(
+    new THREE.BoxGeometry(22, 16, 32),
+    new THREE.MeshStandardMaterial({ map: textures.decoHotel, color: '#f4c7ab', roughness: 0.6 }),
+  );
+  mRoof.position.y = 14;
+  const mBack = new THREE.Mesh(new THREE.BoxGeometry(1.6, 6.2, 32), mirageWallMat);
+  mBack.position.set(-10.5, 3.1, 0);
+  const mNorth = new THREE.Mesh(new THREE.BoxGeometry(22, 6.2, 1.6), mirageWallMat);
+  mNorth.position.set(0, 3.1, -15.2);
+  const mSouth = new THREE.Mesh(new THREE.BoxGeometry(22, 6.2, 1.6), mirageWallMat);
+  mSouth.position.set(0, 3.1, 15.2);
+  // Dancefloor neon strips, DJ booth & bar counter
+  const danceGrid = new THREE.Mesh(new THREE.BoxGeometry(8, 0.08, 12), neonPurple);
+  danceGrid.position.set(1.5, 0.26, 0);
+  const danceInner = new THREE.Mesh(new THREE.BoxGeometry(6.8, 0.09, 10.6), new THREE.MeshStandardMaterial({ color: '#18102b', roughness: 0.12, metalness: 0.85 }));
+  danceInner.position.set(1.5, 0.26, 0);
+  const djBooth = new THREE.Mesh(new THREE.BoxGeometry(2.2, 1.5, 5.2), new THREE.MeshStandardMaterial({ color: '#09090b', roughness: 0.3, metalness: 0.7 }));
+  djBooth.position.set(-7.6, 0.95, 0);
+  const djGlow = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.8, 4.4), neonCyan);
+  djGlow.position.set(-6.45, 1.1, 0);
+  const barCounter = new THREE.Mesh(new THREE.BoxGeometry(8.5, 1.25, 1.6), new THREE.MeshStandardMaterial({ color: '#2e1065', roughness: 0.28, metalness: 0.5 }));
+  barCounter.position.set(-1.5, 0.8, -11.5);
+  const mirageSign = new THREE.Mesh(new THREE.BoxGeometry(0.5, 1.4, 14), neonPurple);
+  mirageSign.position.set(11.1, 6.4, 0);
+  mirage.add(mFloor, mRoof, mBack, mNorth, mSouth, danceGrid, danceInner, djBooth, djGlow, barCounter, mirageSign);
+  scene.add(mirage);
+  streaming.register({
+    object: mirage,
+    x: 66,
+    y: mBaseY + 10,
+    z: -132,
+    radius: 26,
+    kind: 'building',
+  });
+
+  // 8d. WALK-IN INTERIOR: Palms Diner (Palm Suburbs, x=-152, z=-32, wide open facing south +Z)
+  const diner = new THREE.Group();
+  const dBaseY = Math.max(1.2, groundHeightAt(-152, -32));
+  diner.position.set(-152, dBaseY, -32);
+  const dinerFloor = new THREE.Mesh(
+    new THREE.BoxGeometry(19, 0.25, 14),
+    new THREE.MeshStandardMaterial({ map: textures.dinerTile, roughness: 0.36 }),
+  );
+  dinerFloor.position.y = 0.12;
+  const dinerBack = new THREE.Mesh(new THREE.BoxGeometry(19, 5.2, 1.2), stuccoMat);
+  dinerBack.position.set(0, 2.6, -6.5);
+  const dinerRoof = new THREE.Mesh(new THREE.BoxGeometry(20, 1.6, 15.2), new THREE.MeshStandardMaterial({ color: '#f8fafc', roughness: 0.45 }));
+  dinerRoof.position.y = 5.6;
+  const dinerStripe = new THREE.Mesh(new THREE.BoxGeometry(20.2, 0.65, 15.4), new THREE.MeshBasicMaterial({ color: '#22c55e' }));
+  dinerStripe.position.y = 6.2;
+  const counter = new THREE.Mesh(new THREE.BoxGeometry(11.5, 1.15, 1.3), marbleMat);
+  counter.position.set(-1.5, 0.8, -3.2);
+  diner.add(dinerFloor, dinerBack, dinerRoof, dinerStripe, counter);
+  // Classic red vinyl diner booths
+  const boothMat = new THREE.MeshStandardMaterial({ color: '#b91c1c', roughness: 0.52 });
+  [-5.8, -1.8, 2.2, 6.2].forEach((bx) => {
+    const booth = new THREE.Mesh(new THREE.BoxGeometry(2.4, 0.72, 1.8), boothMat);
+    booth.position.set(bx, 0.58, 2.2);
+    const tbl = new THREE.Mesh(new THREE.BoxGeometry(2.1, 0.85, 1.0), marbleMat);
+    tbl.position.set(bx, 0.62, 0.2);
+    diner.add(booth, tbl);
+  });
+  scene.add(diner);
+  streaming.register({
+    object: diner,
+    x: -152,
+    y: dBaseY + 3.5,
+    z: -32,
+    radius: 18,
+    kind: 'building',
+  });
 
   // 9. Gas Station Canopy & Harbor Cranes & Shipping Containers
   const gasCanopy = new THREE.Group();
@@ -619,6 +796,7 @@ export function buildCoastalWorld(
   });
   gasCanopy.add(cTop);
   scene.add(gasCanopy);
+  streaming.register({ object: gasCanopy, x: -158, y: 4, z: 74, radius: 12, kind: 'prop' });
 
   // Port Shipping Containers
   const containerColors = ['#c2410c', '#0369a1', '#15803d', '#b45309', '#475569'];
@@ -633,6 +811,7 @@ export function buildCoastalWorld(
     cont.position.set(cx, 2.7, cz);
     cont.castShadow = true;
     scene.add(cont);
+    streaming.register({ object: cont, x: cx, y: 2.7, z: cz, radius: 6, kind: 'prop' });
   }
 
   // Harbor Pier & Marina Boat Dock
@@ -944,7 +1123,7 @@ export function buildCoastalWorld(
   rainPoints.frustumCulled = false;
   scene.add(rainPoints);
 
-  const bobbingProps: { mesh: THREE.Object3D; baseY: number; phase: number }[] = [];
+  const bobbingProps: { mesh: THREE.Object3D; baseY: number; phase: number; x: number; z: number }[] = [];
 
   // Hydrate real bundled CC0 .glb models asynchronously (zero external URLs, 100% offline!)
   void (async () => {
@@ -976,9 +1155,12 @@ export function buildCoastalWorld(
       const towerMesh = clonePackagedModel(entry);
       normalizeToHeight(towerMesh, th);
       upgradePropMaterials(towerMesh, { roughness: 0.28, metalness: 0.55, envMapIntensity: 1.45 });
-      towerMesh.position.set(tx, Math.max(1.2, groundHeightAt(tx, tz)), tz);
+      const ty = Math.max(1.2, groundHeightAt(tx, tz));
+      towerMesh.position.set(tx, ty, tz);
       towerMesh.rotation.y = yaw;
       scene.add(towerMesh);
+      streaming.register({ object: towerMesh, x: tx, y: ty + th * 0.5, z: tz, radius: th * 0.6, kind: 'building' });
+      streaming.addOccluder({ minX: tx - 14, maxX: tx + 14, minZ: tz - 14, maxZ: tz + 14, height: th });
     }
 
     // Real GLB Suburban Villas in Palm Suburbs & Casa Solis Estates
@@ -996,12 +1178,14 @@ export function buildCoastalWorld(
       const villa = clonePackagedModel(entry);
       normalizeToHeight(villa, vh);
       upgradePropMaterials(villa, { roughness: 0.72, metalness: 0.08 });
-      villa.position.set(vx, Math.max(1.2, groundHeightAt(vx, vz)), vz);
+      const vy = Math.max(1.2, groundHeightAt(vx, vz));
+      villa.position.set(vx, vy, vz);
       villa.rotation.y = yaw;
       scene.add(villa);
+      streaming.register({ object: villa, x: vx, y: vy + vh * 0.5, z: vz, radius: 14, kind: 'building' });
     }
 
-    // Real GLB Sailboats moored in Solis Bay & Marina Island Harbor
+    // Real GLB Sailboats moored in Solis Bay & Marina Island Harbor (synced to waveHeightAt!)
     const sailSpots: [number, number, number][] = [
       [198, -32, 0.3],
       [226, -78, 1.8],
@@ -1019,28 +1203,32 @@ export function buildCoastalWorld(
         boat.position.set(sx, by, sz);
         boat.rotation.y = yaw;
         scene.add(boat);
-        bobbingProps.push({ mesh: boat, baseY: by, phase: i * 1.4 });
+        bobbingProps.push({ mesh: boat, baseY: by, phase: i * 1.4, x: sx, z: sz });
+        streaming.register({ object: boat, x: sx, y: by + 4, z: sz, radius: 12, kind: 'prop' });
       });
     }
 
-    // Real GLB Furniture inside Casa Solis patio & poolside
-    const casaBaseY = Math.max(1.2, groundHeightAt(HOUSE_POS.x, HOUSE_POS.z));
+    // Real GLB Furniture inside Casa Solis living patio & poolside
     if (sofa) {
       const sMesh = clonePackagedModel(sofa);
       normalizeToHeight(sMesh, 1.15);
       upgradePropMaterials(sMesh, { roughness: 0.82, metalness: 0.04 });
-      sMesh.position.set(HOUSE_POS.x + 2.5, casaBaseY + 0.28, HOUSE_POS.z + 2.2);
+      sMesh.position.set(HOUSE_POS.x + 2.2, casaBaseY + 0.28, HOUSE_POS.z + 2.2);
       sMesh.rotation.y = Math.PI / 2;
       scene.add(sMesh);
+      streaming.register({ object: sMesh, x: HOUSE_POS.x + 2.2, y: casaBaseY + 0.9, z: HOUSE_POS.z + 2.2, radius: 5, kind: 'interior' });
     }
     if (lounger) {
       for (let i = 0; i < 3; i++) {
         const lMesh = clonePackagedModel(lounger);
         normalizeToHeight(lMesh, 0.92);
         upgradePropMaterials(lMesh, { roughness: 0.65, metalness: 0.08 });
-        lMesh.position.set(HOUSE_POS.x + 16.5, casaBaseY + 0.28, HOUSE_POS.z - 6.5 + i * 3.4);
+        const lx = HOUSE_POS.x + 16.5;
+        const lz = HOUSE_POS.z - 6.5 + i * 3.4;
+        lMesh.position.set(lx, casaBaseY + 0.28, lz);
         lMesh.rotation.y = -Math.PI / 2;
         scene.add(lMesh);
+        streaming.register({ object: lMesh, x: lx, y: casaBaseY + 0.7, z: lz, radius: 4, kind: 'prop' });
       }
     }
 
@@ -1063,9 +1251,11 @@ export function buildCoastalWorld(
       const pMesh = clonePackagedModel(entry);
       normalizeToHeight(pMesh, ph);
       upgradePropMaterials(pMesh, { roughness: 0.78, metalness: 0.02 });
-      pMesh.position.set(px, groundHeightAt(px, pz), pz);
+      const py = groundHeightAt(px, pz);
+      pMesh.position.set(px, py, pz);
       pMesh.rotation.y = i * 1.3;
       scene.add(pMesh);
+      streaming.register({ object: pMesh, x: px, y: py + ph * 0.5, z: pz, radius: 9, kind: 'foliage' });
     });
 
     // Real GLB Pines at Canyon Bluffs / Pine Ridge & Coastal Rocks along shoreline
@@ -1074,11 +1264,14 @@ export function buildCoastalWorld(
         const px = -230 - (i % 6) * 28;
         const pz = -265 - Math.floor(i / 6) * 30;
         const pMesh = clonePackagedModel(pine);
-        normalizeToHeight(pMesh, 11.5 + (i % 4) * 2.2);
+        const ph = 11.5 + (i % 4) * 2.2;
+        normalizeToHeight(pMesh, ph);
         upgradePropMaterials(pMesh, { roughness: 0.85, metalness: 0.02 });
-        pMesh.position.set(px, groundHeightAt(px, pz), pz);
+        const py = groundHeightAt(px, pz);
+        pMesh.position.set(px, py, pz);
         pMesh.rotation.y = i * 0.9;
         scene.add(pMesh);
+        streaming.register({ object: pMesh, x: px, y: py + ph * 0.5, z: pz, radius: 9, kind: 'foliage' });
       }
     }
     if (rock) {
@@ -1096,9 +1289,11 @@ export function buildCoastalWorld(
         const rMesh = clonePackagedModel(rock);
         normalizeToHeight(rMesh, rh);
         upgradePropMaterials(rMesh, { roughness: 0.92, metalness: 0.04 });
-        rMesh.position.set(rx, Math.max(-0.5, groundHeightAt(rx, rz)), rz);
+        const ry = Math.max(-0.5, groundHeightAt(rx, rz));
+        rMesh.position.set(rx, ry, rz);
         rMesh.rotation.y = i * 1.7;
         scene.add(rMesh);
+        streaming.register({ object: rMesh, x: rx, y: ry + rh * 0.5, z: rz, radius: 6, kind: 'prop' });
       });
     }
   })();
@@ -1107,6 +1302,8 @@ export function buildCoastalWorld(
     skyMat,
     oceanMesh,
     oceanMat,
+    oceanUniforms,
+    streaming,
     streetBulbMat,
     skyscraperMat,
     roadMaterials,

@@ -47,13 +47,16 @@ import {
 import { buildCoastalWorld, WorldHandles } from './worldBuilder';
 import {
   getDistrictAt,
+  getSurfaceType,
   groundHeightAt,
   INTERACTIVE_ZONES,
   PARKED_VEHICLES,
   STATIC_COLLIDERS,
   surfaceHeightAt,
+  SurfaceType,
   TRAFFIC_ROUTES,
   WATER_Y,
+  waveHeightAt,
   WORLD_HALF,
 } from './worldData';
 import { MISSIONS } from './missions';
@@ -287,6 +290,34 @@ export class SolarisEngine {
   private skidGeo: THREE.PlaneGeometry | null = null;
   private skidMat: THREE.MeshBasicMaterial | null = null;
   private skidTimer = 0;
+
+  // v1.1 Shared dynamic lights (replaces ~48 per-car lights for massive XR FPS boost)
+  private sharedHeadlight: THREE.SpotLight | null = null;
+  private sharedCopRed: THREE.PointLight | null = null;
+  private sharedCopBlue: THREE.PointLight | null = null;
+
+  // v1.1 Pooled sand footprints, off-road tire tracks & expanding water ripples
+  private footprints: { mesh: THREE.Mesh; life: number; maxLife: number }[] = [];
+  private fpCursor = 0;
+  private fpGeo: THREE.PlaneGeometry | null = null;
+  private fpMat: THREE.MeshBasicMaterial | null = null;
+  private fpTimer = 0;
+  private fpSide = 1;
+
+  private sandTracks: THREE.Mesh[] = [];
+  private sandTrackCursor = 0;
+  private sandTrackMat: THREE.MeshBasicMaterial | null = null;
+
+  private ripples: { mesh: THREE.Mesh; life: number; maxLife: number; scaleMax: number }[] = [];
+  private rippleCursor = 0;
+  private rippleGeo: THREE.PlaneGeometry | null = null;
+  private rippleMat: THREE.MeshBasicMaterial | null = null;
+  private rippleTimer = 0;
+
+  // v1.1 Adaptive auto-quality governor
+  private autoGovTimer = 0;
+  private autoBloomDisabled = false;
+  private streamTick = 0;
   private wetBlend = 0;
   private cutsceneElapsed = 0;
   private cutsceneShot = 0;
@@ -654,10 +685,71 @@ export class SolarisEngine {
       this.skidMeshes.push(m);
     }
 
+    // v1.1 Shared active-vehicle headlight SpotLight + 1 shared police strobe pair
+    this.sharedHeadlight = new THREE.SpotLight('#fff1c7', 0, 56, Math.PI / 5.2, 0.52, 1.35);
+    this.scene.add(this.sharedHeadlight);
+    this.scene.add(this.sharedHeadlight.target);
+
+    this.sharedCopRed = new THREE.PointLight('#ff3b30', 0, 22);
+    this.sharedCopBlue = new THREE.PointLight('#3b82f6', 0, 22);
+    this.scene.add(this.sharedCopRed, this.sharedCopBlue);
+
+    // v1.1 Pooled Sand Footprints (36 reusable quads)
+    this.fpGeo = new THREE.PlaneGeometry(0.28, 0.44);
+    this.fpGeo.rotateX(-Math.PI / 2);
+    this.fpMat = new THREE.MeshBasicMaterial({
+      map: this.textures.footprint,
+      transparent: true,
+      opacity: 0.65,
+      depthWrite: false,
+      polygonOffset: true,
+      polygonOffsetFactor: -2,
+      polygonOffsetUnits: -2,
+    });
+    for (let i = 0; i < 36; i++) {
+      const m = new THREE.Mesh(this.fpGeo, this.fpMat);
+      m.visible = false;
+      this.scene.add(m);
+      this.footprints.push({ mesh: m, life: 0, maxLife: 12 });
+    }
+
+    // v1.1 Pooled Sand/Mud Tire Tracks (48 reusable quads)
+    this.sandTrackMat = new THREE.MeshBasicMaterial({
+      map: this.textures.tireTrackSand,
+      transparent: true,
+      opacity: 0.55,
+      depthWrite: false,
+      polygonOffset: true,
+      polygonOffsetFactor: -2,
+      polygonOffsetUnits: -2,
+    });
+    for (let i = 0; i < 48; i++) {
+      const m = new THREE.Mesh(this.skidGeo, this.sandTrackMat);
+      m.visible = false;
+      this.scene.add(m);
+      this.sandTracks.push(m);
+    }
+
+    // v1.1 Pooled Expanding Water Ripples (18 reusable rings)
+    this.rippleGeo = new THREE.PlaneGeometry(1.0, 1.0);
+    this.rippleGeo.rotateX(-Math.PI / 2);
+    this.rippleMat = new THREE.MeshBasicMaterial({
+      map: this.textures.waterRipple,
+      transparent: true,
+      opacity: 0.72,
+      depthWrite: false,
+    });
+    for (let i = 0; i < 18; i++) {
+      const m = new THREE.Mesh(this.rippleGeo, this.rippleMat.clone());
+      m.visible = false;
+      this.scene.add(m);
+      this.ripples.push({ mesh: m, life: 0, maxLife: 1.4, scaleMax: 3.8 });
+    }
+
     // Update sky/sun to golden hour immediately
     this.updateAtmosphere(0);
 
-    // Real-GPU selective HDR bloom post-processing (skipped on software WebGL)
+    // Real-GPU selective HDR bloom post-processing (High preset only on XR for crisp 30–60 FPS!)
     if (!this.isSoftwareGl) {
       const w = this.container.clientWidth || window.innerWidth;
       const h = this.container.clientHeight || window.innerHeight;
@@ -665,7 +757,8 @@ export class SolarisEngine {
       this.composer.setPixelRatio(this.currentResScale);
       this.composer.setSize(w, h);
       this.composer.addPass(new RenderPass(this.scene, this.camera));
-      this.bloomPass = new UnrealBloomPass(new THREE.Vector2(w, h), 0.24, 0.35, 0.95);
+      this.bloomPass = new UnrealBloomPass(new THREE.Vector2(w, h), 0.34, 0.42, 0.88);
+      this.bloomPass.enabled = this.settings.graphicsPreset === 'high';
       this.composer.addPass(this.bloomPass);
       this.composer.addPass(new OutputPass());
       this.renderer.compile(this.scene, this.camera);
@@ -760,6 +853,41 @@ export class SolarisEngine {
     m.position.set(x, y + 0.045, z);
     m.rotation.y = yaw;
     m.visible = true;
+  }
+
+  private placeSandTrack(x: number, y: number, z: number, yaw: number): void {
+    if (this.sandTracks.length === 0) return;
+    const m = this.sandTracks[this.sandTrackCursor];
+    this.sandTrackCursor = (this.sandTrackCursor + 1) % this.sandTracks.length;
+    m.position.set(x, y + 0.045, z);
+    m.rotation.y = yaw;
+    m.visible = true;
+  }
+
+  private placeFootprint(x: number, y: number, z: number, yaw: number): void {
+    if (this.footprints.length === 0) return;
+    const fp = this.footprints[this.fpCursor];
+    this.fpCursor = (this.fpCursor + 1) % this.footprints.length;
+    const sideX = Math.cos(yaw) * 0.16 * this.fpSide;
+    const sideZ = -Math.sin(yaw) * 0.16 * this.fpSide;
+    this.fpSide *= -1;
+    fp.mesh.position.set(x + sideX, y + 0.05, z + sideZ);
+    fp.mesh.rotation.y = yaw;
+    fp.mesh.visible = true;
+    fp.life = fp.maxLife;
+  }
+
+  private spawnWaterRipple(x: number, z: number, scaleMax = 3.8): void {
+    if (this.ripples.length === 0) return;
+    const r = this.ripples[this.rippleCursor];
+    this.rippleCursor = (this.rippleCursor + 1) % this.ripples.length;
+    const storm = this.weather === 'storm' ? 1 : this.weather === 'rain' ? 0.5 : 0;
+    const wy = waveHeightAt(x, z, this.elapsed, storm) + 0.06;
+    r.mesh.position.set(x, wy, z);
+    r.mesh.scale.setScalar(0.5);
+    r.mesh.visible = true;
+    r.life = r.maxLife;
+    r.scaleMax = scaleMax;
   }
 
   private spawnCashDrop(): void {
@@ -1554,32 +1682,32 @@ export class SolarisEngine {
 
   private applyGraphicsPreset(preset: GraphicsPreset): void {
     if (this.isSoftwareGl) return;
+    this.autoBloomDisabled = false;
     let shadowSize = 1024;
     if (preset === 'low') {
       this.renderer.shadowMap.enabled = false;
       this.currentResScale = 0.78;
-      this.camera.far = 1200;
+      this.camera.far = 1100;
+      this.world.streaming.setLodScale(0.75);
       if (this.bloomPass) this.bloomPass.enabled = false;
     } else if (preset === 'medium') {
+      // iPhone XR tuned default: crisp shadows + zero multi-pass bloom overhead!
       this.renderer.shadowMap.enabled = true;
       shadowSize = 1024;
-      this.currentResScale = Math.min(window.devicePixelRatio || 1, 1.25);
-      this.camera.far = 1800;
-      if (this.bloomPass) {
-        this.bloomPass.enabled = true;
-        this.bloomPass.strength = 0.24;
-        this.bloomPass.radius = 0.35;
-        this.bloomPass.threshold = 0.95;
-      }
+      this.currentResScale = Math.min(window.devicePixelRatio || 1, 1.15);
+      this.camera.far = 1600;
+      this.world.streaming.setLodScale(1.0);
+      if (this.bloomPass) this.bloomPass.enabled = false;
     } else {
       this.renderer.shadowMap.enabled = true;
       shadowSize = 2048;
-      this.currentResScale = Math.min(window.devicePixelRatio || 1, 2.0);
-      this.camera.far = 2200;
+      this.currentResScale = Math.min(window.devicePixelRatio || 1, 1.75);
+      this.camera.far = 2100;
+      this.world.streaming.setLodScale(1.25);
       if (this.bloomPass) {
         this.bloomPass.enabled = true;
-        this.bloomPass.strength = 0.36;
-        this.bloomPass.radius = 0.44;
+        this.bloomPass.strength = 0.34;
+        this.bloomPass.radius = 0.42;
         this.bloomPass.threshold = 0.88;
       }
     }
@@ -1880,19 +2008,37 @@ export class SolarisEngine {
     const dt = Math.min(rawDt, 0.05);
     this.elapsed += dt;
 
-    // Dynamic Resolution Scaling for iPhone XR target FPS
+    // v1.1 Adaptive Auto-Quality Governor (protects iPhone XR from frame drops & thermal throttling)
     this.smoothDt = this.smoothDt * 0.92 + rawDt * 0.08;
+    const rollingFps = 1 / Math.max(0.008, this.smoothDt);
     if (this.settings.dynamicResolution && !this.isSoftwareGl && this.mode === 'playing') {
       const targetDt = 1 / this.settings.targetFps;
-      const cap = this.settings.graphicsPreset === 'high' ? Math.min(window.devicePixelRatio || 1, 2) : this.settings.graphicsPreset === 'medium' ? 1.25 : 0.85;
-      if (this.smoothDt > targetDt * 1.22 && this.currentResScale > 0.65) {
-        this.currentResScale = Math.max(0.65, this.currentResScale - 0.05);
+      const cap =
+        this.settings.graphicsPreset === 'high'
+          ? Math.min(window.devicePixelRatio || 1, 1.75)
+          : this.settings.graphicsPreset === 'medium'
+            ? Math.min(window.devicePixelRatio || 1, 1.15)
+            : 0.82;
+      if (this.smoothDt > targetDt * 1.22 && this.currentResScale > 0.55) {
+        this.currentResScale = Math.max(0.55, this.currentResScale - 0.05);
         this.renderer.setPixelRatio(this.currentResScale);
         this.composer?.setPixelRatio(this.currentResScale);
       } else if (this.smoothDt < targetDt * 0.85 && this.currentResScale < cap) {
         this.currentResScale = Math.min(cap, this.currentResScale + 0.02);
         this.renderer.setPixelRatio(this.currentResScale);
         this.composer?.setPixelRatio(this.currentResScale);
+      }
+
+      this.autoGovTimer += dt;
+      if (this.autoGovTimer >= 2.0) {
+        this.autoGovTimer = 0;
+        if (rollingFps < 23) {
+          this.autoBloomDisabled = true;
+          if (this.bloomPass) this.bloomPass.enabled = false;
+          this.world.streaming.setLodScale(Math.max(0.6, this.world.streaming.lodScale - 0.12));
+        } else if (rollingFps > 31 && this.world.streaming.lodScale < (this.settings.graphicsPreset === 'high' ? 1.25 : 1.0)) {
+          this.world.streaming.setLodScale(Math.min(this.settings.graphicsPreset === 'high' ? 1.25 : 1.0, this.world.streaming.lodScale + 0.06));
+        }
       }
     }
 
@@ -1902,8 +2048,20 @@ export class SolarisEngine {
       this.updateSimulation(dt);
     }
 
-    if (this.composer && !this.isSoftwareGl && this.settings.graphicsPreset !== 'low') {
-      this.composer.render();
+    // v1.1 Frustum culling, sector streaming, skyscraper occlusion & 4-tier LOD update
+    this.streamTick++;
+    if (this.settings.graphicsPreset !== 'low' || this.streamTick % 2 === 0) {
+      this.world.streaming.update(this.camera, this.px, this.pz);
+    }
+
+    // Only run multi-pass EffectComposer + Bloom on High preset (huge XR fill-rate win!)
+    const useComposer =
+      Boolean(this.composer) &&
+      !this.isSoftwareGl &&
+      this.settings.graphicsPreset === 'high' &&
+      !this.autoBloomDisabled;
+    if (useComposer) {
+      this.composer!.render();
     } else {
       this.renderer.render(this.scene, this.camera);
     }
@@ -1949,11 +2107,34 @@ export class SolarisEngine {
     // Always animate world life on title & playing
     this.updateAtmosphere(dt);
     this.updateWildlife(dt);
-    // Gently bob moored GLB harbor sailboats on the coastal swell
+    // Sync GPU ocean waves & moored sailboats to the exact same waveHeightAt() math!
+    const stormFactor = this.weather === 'storm' ? 1 : this.weather === 'rain' ? 0.5 : 0;
+    this.world.oceanUniforms.uTime.value = this.elapsed;
+    this.world.oceanUniforms.uStorm.value = stormFactor;
     for (const bp of this.world.bobbingProps) {
-      bp.mesh.position.y = bp.baseY + Math.sin(this.elapsed * 1.45 + bp.phase) * 0.16;
-      bp.mesh.rotation.z = Math.sin(this.elapsed * 1.1 + bp.phase) * 0.045;
-      bp.mesh.rotation.x = Math.cos(this.elapsed * 0.9 + bp.phase) * 0.025;
+      const wh = waveHeightAt(bp.x, bp.z, this.elapsed, stormFactor);
+      const whFwd = waveHeightAt(bp.x + 1.5, bp.z, this.elapsed, stormFactor);
+      const whSide = waveHeightAt(bp.x, bp.z + 1.5, this.elapsed, stormFactor);
+      bp.mesh.position.y = bp.baseY + (wh - WATER_Y);
+      bp.mesh.rotation.z = (whFwd - wh) * 0.14;
+      bp.mesh.rotation.x = (whSide - wh) * 0.14;
+    }
+    // Fade pooled water ripples & sand footprints
+    for (const r of this.ripples) {
+      if (r.life <= 0) continue;
+      r.life -= dt;
+      if (r.life <= 0) {
+        r.mesh.visible = false;
+        continue;
+      }
+      const t = 1 - r.life / r.maxLife;
+      r.mesh.scale.setScalar(0.5 + t * r.scaleMax);
+      (r.mesh.material as THREE.MeshBasicMaterial).opacity = (1 - t) * 0.72;
+    }
+    for (const fp of this.footprints) {
+      if (fp.life <= 0) continue;
+      fp.life -= dt;
+      if (fp.life <= 0) fp.mesh.visible = false;
     }
     this.updateTrafficLights(dt);
     this.world.lighthouseBeam.rotation.y += dt * 0.65;
@@ -2209,6 +2390,7 @@ export class SolarisEngine {
       }
     }
     const beachProx = Math.max(0, 1 - Math.abs(this.px - 155) / 90);
+    const currentSurface: SurfaceType = getSurfaceType(this.px, this.pz);
     this.audio.update(
       dt,
       Boolean(this.activeVehicle),
@@ -2221,15 +2403,20 @@ export class SolarisEngine {
       sprinting,
       this.isSwimming,
       true,
+      currentSurface,
+      currentSurface === 'interior',
     );
   }
 
   private updatePlayerOnFoot(dt: number, moveX: number, moveY: number, sprinting: boolean): boolean {
+    if (this.sharedHeadlight) this.sharedHeadlight.intensity = 0;
     const moveMag = Math.min(1, Math.hypot(moveX, moveY));
     const groundY = surfaceHeightAt(this.px, this.pz);
+    const surface = getSurfaceType(this.px, this.pz);
     this.isSwimming = groundY < WATER_Y - 0.35;
 
-    let speed = this.isSwimming ? 4.4 : this.isCrouching ? 3.2 : 6.2;
+    const surfaceSpeedMult = surface === 'mud' ? 0.78 : surface === 'sand' ? 0.88 : 1.0;
+    let speed = (this.isSwimming ? 4.4 : this.isCrouching ? 3.2 : 6.2) * surfaceSpeedMult;
     if (sprinting && moveMag > 0.1 && this.stamina > 2) {
       speed *= this.isSwimming ? 1.35 : 1.72;
       this.stamina = Math.max(0, this.stamina - dt * 22);
@@ -2258,6 +2445,19 @@ export class SolarisEngine {
       const targetYaw = Math.atan2(nx, nz);
       this.pYaw = lerpAngle(this.pYaw, targetYaw, 1 - Math.exp(-12 * dt));
       this.walkPhase += dt * (sprinting ? 14 : 9.5) * moveMag;
+
+      // Surface footprints on beach sand/bayou mud & ripples while swimming
+      this.fpTimer -= dt;
+      if (!this.isSwimming && (surface === 'sand' || surface === 'mud') && this.fpTimer <= 0) {
+        this.fpTimer = sprinting ? 0.24 : 0.36;
+        this.placeFootprint(this.px, groundY, this.pz, this.pYaw);
+      }
+      this.rippleTimer -= dt;
+      if (this.isSwimming && this.rippleTimer <= 0) {
+        this.rippleTimer = sprinting ? 0.28 : 0.48;
+        this.spawnWaterRipple(this.px, this.pz, 2.8);
+        this.emitParticles(this.px, WATER_Y + 0.15, this.pz, 'smoke', 1);
+      }
     }
 
     // Coyote time & jump buffer
@@ -2265,7 +2465,10 @@ export class SolarisEngine {
     else this.coyoteTimer = Math.max(0, this.coyoteTimer - dt);
     if (this.jumpBufferTimer > 0) this.jumpBufferTimer = Math.max(0, this.jumpBufferTimer - dt);
 
-    const floorY = this.isSwimming ? WATER_Y - 0.85 : surfaceHeightAt(this.px, this.pz);
+    const storm = this.weather === 'storm' ? 1 : this.weather === 'rain' ? 0.5 : 0;
+    const floorY = this.isSwimming
+      ? waveHeightAt(this.px, this.pz, this.elapsed, storm) - 0.85
+      : surfaceHeightAt(this.px, this.pz);
     if (!this.isSwimming && this.jumpBufferTimer > 0 && this.coyoteTimer > 0) {
       this.pVy = 7.8;
       this.onGround = false;
@@ -2364,27 +2567,35 @@ export class SolarisEngine {
       return;
     }
 
-    // Acceleration, braking & reverse
+    const stormFactor = this.weather === 'storm' ? 1 : this.weather === 'rain' ? 0.5 : 0;
+    const vehSurface = spec.isWater ? 'water' : getSurfaceType(v.x, v.z);
+    const isWetRoad = (this.weather === 'rain' || this.weather === 'storm') && vehSurface === 'asphalt';
+    const gripMult =
+      vehSurface === 'mud' ? 0.62 : vehSurface === 'sand' ? 0.76 : vehSurface === 'grass' ? 0.84 : isWetRoad ? 0.86 : 1.0;
+    const dragRate = vehSurface === 'mud' ? 3.8 : vehSurface === 'sand' ? 2.8 : vehSurface === 'grass' ? 2.2 : 1.9;
+    const maxSpeedSurf = spec.maxSpeed * (vehSurface === 'mud' ? 0.65 : vehSurface === 'sand' ? 0.8 : 1.0);
+
+    // Acceleration, braking & reverse (tuned by surface!)
     const prevSpeed = v.speed;
     if (moveY > 0.05) {
-      v.speed += spec.accel * moveY * dt;
+      v.speed += spec.accel * moveY * gripMult * dt;
     } else if (moveY < -0.05) {
-      if (v.speed > 1.5) v.speed += spec.brake * moveY * dt;
-      else v.speed += spec.accel * 0.65 * moveY * dt;
+      if (v.speed > 1.5) v.speed += spec.brake * moveY * gripMult * dt;
+      else v.speed += spec.accel * 0.65 * moveY * gripMult * dt;
     } else {
-      v.speed *= Math.exp(-1.9 * dt);
+      v.speed *= Math.exp(-dragRate * dt);
     }
     if (spaceHeld) {
-      v.speed *= Math.exp(-5.8 * dt);
+      v.speed *= Math.exp(-5.8 * gripMult * dt);
     }
-    v.speed = Math.max(-spec.reverseSpeed, Math.min(spec.maxSpeed, v.speed));
+    v.speed = Math.max(-spec.reverseSpeed, Math.min(maxSpeedSurf, v.speed));
 
     // Steering & suspension roll/pitch
     const speedFactor = Math.min(1, Math.abs(v.speed) / 8);
     const revSign = v.speed >= -0.1 ? 1 : -1;
     v.steer = THREE.MathUtils.damp(v.steer, -moveX * 0.48, 10, dt);
     if (Math.abs(v.speed) > 0.35) {
-      const driftBoost = spaceHeld ? 1.45 : 1.0;
+      const driftBoost = spaceHeld ? 1.45 : isWetRoad || vehSurface === 'sand' ? 1.18 : 1.0;
       v.yaw += -moveX * spec.turnRate * speedFactor * driftBoost * revSign * dt;
     }
 
@@ -2392,7 +2603,7 @@ export class SolarisEngine {
     const candZ = Math.max(-WORLD_HALF + 20, Math.min(WORLD_HALF - 20, v.z + Math.cos(v.yaw) * v.speed * dt));
 
     if (spec.isWater) {
-      // Keep boat in water
+      // Boat wave buoyancy synced with GPU ocean shader + wake ripples
       const gy = groundHeightAt(candX, candZ);
       if (gy < WATER_Y + 0.15) {
         v.x = candX;
@@ -2401,9 +2612,23 @@ export class SolarisEngine {
         v.speed *= -0.3;
         this.audio.playImpact(0.35);
       }
-      v.y = WATER_Y - 0.12 + Math.sin(this.elapsed * 3.2 + v.x * 0.1) * 0.12;
-      v.pitch = THREE.MathUtils.damp(v.pitch, -Math.min(0.18, Math.abs(v.speed) * 0.006), 6, dt);
-      v.roll = THREE.MathUtils.damp(v.roll, -moveX * speedFactor * 0.22, 6, dt);
+      const wh = waveHeightAt(v.x, v.z, this.elapsed, stormFactor);
+      const whAhead = waveHeightAt(v.x + Math.sin(v.yaw) * 2.5, v.z + Math.cos(v.yaw) * 2.5, this.elapsed, stormFactor);
+      const whSide = waveHeightAt(v.x + Math.cos(v.yaw) * 1.4, v.z - Math.sin(v.yaw) * 1.4, this.elapsed, stormFactor);
+      v.y = wh - 0.14;
+      v.pitch = THREE.MathUtils.damp(
+        v.pitch,
+        -(whAhead - wh) * 0.16 - Math.min(0.18, Math.abs(v.speed) * 0.006),
+        6,
+        dt,
+      );
+      v.roll = THREE.MathUtils.damp(v.roll, (whSide - wh) * 0.18 - moveX * speedFactor * 0.22, 6, dt);
+
+      this.rippleTimer -= dt;
+      if (Math.abs(v.speed) > 2.2 && this.rippleTimer <= 0) {
+        this.rippleTimer = 0.24;
+        this.spawnWaterRipple(v.x - Math.sin(v.yaw) * 2.8, v.z - Math.cos(v.yaw) * 2.8, 4.6);
+      }
     } else {
       // Land vehicle collision vs buildings
       const resolved = this.resolveBoxCollisions(candX, candZ, spec.width * 0.7);
@@ -2420,7 +2645,12 @@ export class SolarisEngine {
       if (targetY < WATER_Y - 0.6) {
         v.speed *= 0.85; // slow dramatically in water
       }
-      v.y = THREE.MathUtils.damp(v.y, Math.max(WATER_Y - 0.85, targetY), 14, dt);
+      // Subtle off-road suspension chatter on sand/mud/grass
+      const offroadBump =
+        (vehSurface === 'sand' || vehSurface === 'mud' || vehSurface === 'grass') && Math.abs(v.speed) > 3
+          ? Math.sin(this.elapsed * 24 + v.x * 0.5) * 0.045 * speedFactor
+          : 0;
+      v.y = THREE.MathUtils.damp(v.y, Math.max(WATER_Y - 0.85, targetY) + offroadBump, 14, dt);
 
       const accelDelta = (v.speed - prevSpeed) / Math.max(0.001, dt);
       v.pitch = THREE.MathUtils.damp(v.pitch, THREE.MathUtils.clamp(-accelDelta * 0.0045, -0.1, 0.1), 8, dt);
@@ -2435,47 +2665,65 @@ export class SolarisEngine {
       w.rotation.x += (v.speed / 0.38) * dt;
     });
 
-    // Brake light, headlight & dynamic real-time headlight SpotLight beam
+    // Brake lights, headlight bulbs & 1 SHARED SpotLight on active player vehicle!
     const isBraking = moveY < -0.05 || spaceHeld;
     const isNight = this.timeOfDay < 6.5 || this.timeOfDay > 18.5;
     const isWet = this.weather === 'rain' || this.weather === 'storm';
     const lightsActive = v.headlights || isNight || isWet;
     v.rig.brakeLightMats.forEach((m) => m.color.set(isBraking ? '#ff2a2a' : '#6b0f0f'));
     v.rig.headlightMats.forEach((m) => m.color.set(lightsActive ? '#fffef0' : '#9c927d'));
-    if (v.rig.headlightBeam) {
-      v.rig.headlightBeam.intensity = lightsActive ? (isNight ? 8.5 : 4.2) : 0;
+    if (this.sharedHeadlight) {
+      if (lightsActive && !spec.isWater && !spec.isAir) {
+        this.sharedHeadlight.intensity = isNight ? 10.0 : 4.6;
+        this.sharedHeadlight.position.set(
+          v.x + Math.sin(v.yaw) * 2.1,
+          v.y + 1.05,
+          v.z + Math.cos(v.yaw) * 2.1,
+        );
+        this.sharedHeadlight.target.position.set(
+          v.x + Math.sin(v.yaw) * 26,
+          v.y + 0.1,
+          v.z + Math.cos(v.yaw) * 26,
+        );
+      } else {
+        this.sharedHeadlight.intensity = 0;
+      }
     }
     const blinkOn = Math.floor(this.indicatorBlinkTimer * 2.5) % 2 === 0;
     v.rig.indicatorLeftMats.forEach((m) => m.color.set(blinkOn && (v.indicator === 'left' || v.indicator === 'hazard') ? '#fbbf24' : '#453200'));
     v.rig.indicatorRightMats.forEach((m) => m.color.set(blinkOn && (v.indicator === 'right' || v.indicator === 'hazard') ? '#fbbf24' : '#453200'));
 
-    // Pooled tire skid marks & drift smoke on hard braking or high-speed cornering
+    // Pooled tire skid marks on asphalt, sand/mud tracks off-road, and dust/smoke puffs!
     this.skidTimer = Math.max(0, this.skidTimer - dt);
+    const isOffroadMoving =
+      !spec.isWater && !spec.isAir && (vehSurface === 'sand' || vehSurface === 'mud') && Math.abs(v.speed) > 4.5;
     const isDrifting =
       !spec.isWater &&
       !spec.isAir &&
       Math.abs(v.speed) > 9 &&
       (spaceHeld || (moveY < -0.25 && v.speed > 13) || (Math.abs(moveX) > 0.65 && Math.abs(v.speed) > 17));
-    if (isDrifting && this.skidTimer <= 0) {
-      this.skidTimer = 0.045;
+    if ((isDrifting || isOffroadMoving) && this.skidTimer <= 0) {
+      this.skidTimer = isOffroadMoving && !isDrifting ? 0.08 : 0.045;
       const cosY = Math.cos(v.yaw);
       const sinY = Math.sin(v.yaw);
       const halfTrack = spec.width * 0.42;
       const rearOff = spec.length * 0.34;
       const gy = surfaceHeightAt(v.x, v.z);
+      const placeFn = (x: number, y: number, z: number, yaw: number) =>
+        isOffroadMoving ? this.placeSandTrack(x, y, z, yaw) : this.placeSkidMark(x, y, z, yaw);
       if (v.kind === 'motorcycle') {
         const wx = v.x - sinY * rearOff;
         const wz = v.z - cosY * rearOff;
-        this.placeSkidMark(wx, gy, wz, v.yaw);
+        placeFn(wx, gy, wz, v.yaw);
         this.emitParticles(wx, gy + 0.18, wz, 'smoke', 1);
       } else {
         const lx = v.x - sinY * rearOff - cosY * halfTrack;
         const lz = v.z - cosY * rearOff + sinY * halfTrack;
         const rx = v.x - sinY * rearOff + cosY * halfTrack;
         const rz = v.z - cosY * rearOff - sinY * halfTrack;
-        this.placeSkidMark(lx, gy, lz, v.yaw);
-        this.placeSkidMark(rx, gy, rz, v.yaw);
-        if (Math.random() < 0.7) {
+        placeFn(lx, gy, lz, v.yaw);
+        placeFn(rx, gy, rz, v.yaw);
+        if (Math.random() < (isOffroadMoving ? 0.55 : 0.7)) {
           this.emitParticles(Math.random() < 0.5 ? lx : rx, gy + 0.18, Math.random() < 0.5 ? lz : rz, 'smoke', 1);
         }
       }
@@ -2611,33 +2859,42 @@ export class SolarisEngine {
       v.z += Math.cos(v.yaw) * v.speed * dt;
       v.y = surfaceHeightAt(v.x, v.z);
       v.headlights = night;
-      v.rig.headlightMats.forEach((m) => m.color.set(night ? '#fff8db' : '#857d70'));
-      v.rig.wheels.forEach((w) => { w.rotation.x += (v.speed / 0.4) * dt; });
-      this.syncVehicleTransform(v);
+      const distPlayer = Math.hypot(v.x - this.px, v.z - this.pz);
+      v.rig.group.visible = distPlayer < 260;
+      if (distPlayer < 115) {
+        v.rig.headlightMats.forEach((m) => m.color.set(night ? '#fff8db' : '#857d70'));
+        v.rig.wheels.forEach((w) => { w.rotation.x += (v.speed / 0.4) * dt; });
+        this.syncVehicleTransform(v);
+      } else {
+        v.rig.group.position.set(v.x, v.y, v.z);
+        v.rig.group.rotation.y = v.yaw;
+      }
     }
   }
 
   private updatePoliceAI(dt: number): void {
     const flash = Math.floor(this.elapsed * 9) % 2 === 0;
     let seenByAny = false;
+    let nearestCop: VehicleEntity | null = null;
+    let nearestCopDist = Infinity;
 
     for (const v of this.vehicles) {
       if (!v.isPolice || v === this.activeVehicle) continue;
 
       if (this.wantedLevel > 0) {
-        // Flash red/blue lightbar
+        // Flash red/blue lightbar emissives
         if (v.rig.policeRedLight && v.rig.policeBlueLight) {
           v.rig.policeRedLight.color.set(flash ? '#ff2424' : '#3b0707');
           v.rig.policeBlueLight.color.set(!flash ? '#3b82f6' : '#0c1e42');
-        }
-        if (v.rig.policeSpotRed && v.rig.policeSpotBlue) {
-          v.rig.policeSpotRed.intensity = flash ? 4 : 0;
-          v.rig.policeSpotBlue.intensity = !flash ? 4 : 0;
         }
 
         const dx = this.px - v.x;
         const dz = this.pz - v.z;
         const dist = Math.hypot(dx, dz);
+        if (dist < nearestCopDist) {
+          nearestCopDist = dist;
+          nearestCop = v;
+        }
         if (dist < 68) seenByAny = true;
 
         // Pursue player
@@ -2663,14 +2920,23 @@ export class SolarisEngine {
           }
         }
       } else {
-        if (v.rig.policeSpotRed && v.rig.policeSpotBlue) {
-          v.rig.policeSpotRed.intensity = 0;
-          v.rig.policeSpotBlue.intensity = 0;
-        }
         if (v.rig.policeRedLight && v.rig.policeBlueLight) {
           v.rig.policeRedLight.color.set('#5c1212');
           v.rig.policeBlueLight.color.set('#142854');
         }
+      }
+    }
+
+    // Drive 1 shared red/blue PointLight pair on the closest pursuing police cruiser
+    if (this.sharedCopRed && this.sharedCopBlue) {
+      if (this.wantedLevel > 0 && nearestCop && nearestCopDist < 75) {
+        this.sharedCopRed.position.set(nearestCop.x - 0.65, nearestCop.y + 2.35, nearestCop.z);
+        this.sharedCopBlue.position.set(nearestCop.x + 0.65, nearestCop.y + 2.35, nearestCop.z);
+        this.sharedCopRed.intensity = flash ? 5.0 : 0;
+        this.sharedCopBlue.intensity = !flash ? 5.0 : 0;
+      } else {
+        this.sharedCopRed.intensity = 0;
+        this.sharedCopBlue.intensity = 0;
       }
     }
 
@@ -2774,17 +3040,21 @@ export class SolarisEngine {
         p.yaw = p.dir > 0 ? Math.PI / 2 : -Math.PI / 2;
       }
       p.y = surfaceHeightAt(p.x, p.z);
-      p.phase += dt * spd * 3.8;
-      const sw = Math.sin(p.phase) * 0.52;
+      const pedDist = Math.hypot(p.x - this.px, p.z - this.pz);
+      p.rig.group.visible = pedDist < 145;
       p.rig.group.position.set(p.x, p.y, p.z);
       p.rig.group.rotation.set(0, p.yaw, 0);
-      if (p.skelMixer) {
-        p.skelMixer.update(dt * (p.fleeTimer > 0 ? 1.85 : 1.0));
-      } else {
-        p.rig.leftLeg.rotation.x = sw;
-        p.rig.rightLeg.rotation.x = -sw;
-        p.rig.leftArm.rotation.x = -sw * 0.7;
-        p.rig.rightArm.rotation.x = sw * 0.7;
+      if (pedDist < 95) {
+        p.phase += dt * spd * 3.8;
+        const sw = Math.sin(p.phase) * 0.52;
+        if (p.skelMixer) {
+          p.skelMixer.update(dt * (p.fleeTimer > 0 ? 1.85 : 1.0));
+        } else {
+          p.rig.leftLeg.rotation.x = sw;
+          p.rig.rightLeg.rotation.x = -sw;
+          p.rig.leftArm.rotation.x = -sw * 0.7;
+          p.rig.rightArm.rotation.x = sw * 0.7;
+        }
       }
     }
   }
@@ -3057,9 +3327,34 @@ export class SolarisEngine {
     const dist = this.activeVehicle ? (this.activeVehicle.kind === 'helicopter' ? 17 : 10.5 + speedNorm * 2.8) : aiming ? 3.8 : 6.8;
     const height = this.activeVehicle ? (this.activeVehicle.kind === 'helicopter' ? 7.2 : 3.9) : aiming ? 2.05 : 2.9;
 
-    const tx = this.px + Math.sin(this.camYaw) * dist * Math.cos(this.camPitch);
-    const ty = Math.max(surfaceHeightAt(this.px, this.pz) + 1.2, this.py + height + Math.sin(this.camPitch) * dist);
-    const tz = this.pz + Math.cos(this.camYaw) * dist * Math.cos(this.camPitch);
+    let tx = this.px + Math.sin(this.camYaw) * dist * Math.cos(this.camPitch);
+    let ty = Math.max(surfaceHeightAt(this.px, this.pz) + 1.2, this.py + height + Math.sin(this.camPitch) * dist);
+    let tz = this.pz + Math.cos(this.camYaw) * dist * Math.cos(this.camPitch);
+
+    // v1.1 Camera Collision Pushback (prevents clipping inside buildings & hills!)
+    const targetY = this.py + (this.activeVehicle ? 1.5 : 1.75);
+    const steps = 4;
+    for (let s = 1; s <= steps; s++) {
+      const f = s / steps;
+      const sxp = this.px + (tx - this.px) * f;
+      const szp = this.pz + (tz - this.pz) * f;
+      const syp = targetY + (ty - targetY) * f;
+      let hitWall = false;
+      for (let i = 0; i < STATIC_COLLIDERS.length; i++) {
+        const b = STATIC_COLLIDERS[i];
+        if (syp < b.height + 1.2 && sxp > b.minX - 0.6 && sxp < b.maxX + 0.6 && szp > b.minZ - 0.6 && szp < b.maxZ + 0.6) {
+          hitWall = true;
+          break;
+        }
+      }
+      if (hitWall) {
+        const safe = Math.max(0.28, (s - 1) / steps);
+        tx = this.px + (tx - this.px) * safe;
+        tz = this.pz + (tz - this.pz) * safe;
+        break;
+      }
+    }
+    ty = Math.max(ty, surfaceHeightAt(tx, tz) + 0.95);
 
     _v3.set(tx, ty, tz);
     this.camPos.lerp(_v3, 1 - Math.exp(-(aiming ? 14 : 9.5) * dt));
@@ -3074,7 +3369,7 @@ export class SolarisEngine {
     }
 
     this.camera.position.set(this.camPos.x + sx, this.camPos.y + sy, this.camPos.z);
-    _v3b.set(this.px, this.py + (this.activeVehicle ? 1.5 : 1.75), this.pz);
+    _v3b.set(this.px, targetY, this.pz);
     this.camLook.lerp(_v3b, 1 - Math.exp(-14 * dt));
     this.camera.lookAt(this.camLook);
 
@@ -3249,6 +3544,13 @@ export class SolarisEngine {
     });
     this.skidGeo?.dispose();
     this.skidMat?.dispose();
+    this.fpGeo?.dispose();
+    this.fpMat?.dispose();
+    this.sandTrackMat?.dispose();
+    this.rippleGeo?.dispose();
+    this.rippleMat?.dispose();
+    this.ripples.forEach((r) => (r.mesh.material as THREE.Material).dispose());
+    this.world.streaming.clear();
     this.envRT?.dispose();
     this.bloomPass?.dispose();
     this.composer?.dispose();

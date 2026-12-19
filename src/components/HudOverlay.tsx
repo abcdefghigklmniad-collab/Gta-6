@@ -1,8 +1,10 @@
+import { useEffect, useState } from 'react';
 import {
   CloudFog,
   CloudLightning,
   CloudRain,
   Eye,
+  MapPin,
   Pause,
   Radio,
   Star,
@@ -10,8 +12,10 @@ import {
   Users,
   Volume2,
   VolumeX,
+  X,
 } from 'lucide-react';
 import { HudSnapshot, PROTAGONISTS, RADIO_STATIONS, WEAPON_ORDER, WeaponId, WEAPONS } from '../game/types';
+import { FAST_TELEPORT_LOCATIONS } from '../game/worldData';
 import { Minimap } from './Minimap';
 
 interface HudOverlayProps {
@@ -26,6 +30,7 @@ interface HudOverlayProps {
   onRespawn: () => void;
   onSelectWeapon: (id: WeaponId) => void;
   onToggleCamera: () => void;
+  onFastTravel: (x: number, z: number, label: string) => void;
 }
 
 function formatClock(hours: number): string {
@@ -46,7 +51,22 @@ export function HudOverlay({
   onRespawn,
   onSelectWeapon,
   onToggleCamera,
+  onFastTravel,
 }: HudOverlayProps) {
+  const [tpOpen, setTpOpen] = useState(false);
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.code === 'KeyT' && hud.mode === 'playing') {
+        setTpOpen((prev) => !prev);
+      } else if (e.code === 'Escape') {
+        setTpOpen(false);
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [hud.mode]);
+
   const activeWeapon = WEAPONS[hud.weaponId];
   const radioInfo = RADIO_STATIONS.find((s) => s.id === hud.radioStation) ?? RADIO_STATIONS[0];
   const WeatherIcon =
@@ -182,6 +202,17 @@ export function HudOverlay({
             </div>
             <button
               type="button"
+              onClick={() => setTpOpen((v) => !v)}
+              aria-label="Fast teleport"
+              title="Fast Teleport (T)"
+              className={`hud-panel w-8 h-8 rounded-md flex items-center justify-center hover:border-[#f59e0b] ${
+                tpOpen ? 'text-[#0b1117] bg-[#f59e0b]' : 'text-[#fde68a]'
+              }`}
+            >
+              <MapPin className="w-4 h-4" />
+            </button>
+            <button
+              type="button"
               onClick={onToggleCamera}
               aria-label="Toggle camera view"
               title={`Camera: ${hud.cameraMode === 'cockpit' ? 'Interior / First-Person' : 'Third-Person'} (V)`}
@@ -217,6 +248,50 @@ export function HudOverlay({
               <Pause className="w-4 h-4" />
             </button>
           </div>
+
+          {tpOpen && (
+            <div className="pointer-events-auto hud-panel rounded-lg p-2 w-60 max-h-[60vh] overflow-y-auto shadow-2xl border border-[#f59e0b]/40">
+              <div className="flex items-center justify-between px-1.5 pb-1.5 mb-1 border-b border-white/10">
+                <span className="text-[11px] font-bold uppercase tracking-wider text-[#fde68a]">
+                  Fast Teleport
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setTpOpen(false)}
+                  aria-label="Close teleport menu"
+                  className="text-[#9fb0c2] hover:text-white"
+                >
+                  <X className="w-3.5 h-3.5" />
+                </button>
+              </div>
+              <div className="flex flex-col gap-1">
+                {FAST_TELEPORT_LOCATIONS.map((spot) => (
+                  <button
+                    key={spot.id}
+                    type="button"
+                    onClick={() => {
+                      onFastTravel(spot.x, spot.z, spot.label);
+                      setTpOpen(false);
+                    }}
+                    className="w-full text-left px-2 py-1.5 rounded bg-black/35 hover:bg-white/15 border border-white/5 hover:border-[#f59e0b]/50 transition-colors"
+                  >
+                    <div className="flex items-center gap-1.5">
+                      <span
+                        className="w-2 h-2 rounded-full shrink-0"
+                        style={{ backgroundColor: spot.color }}
+                      />
+                      <span className="text-[11px] font-semibold text-[#f6f3ee] truncate">
+                        {spot.label}
+                      </span>
+                    </div>
+                    <div className="text-[10px] text-[#9fb0c2] pl-3.5 truncate">
+                      {spot.subtitle}
+                    </div>
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
 
           <div className="font-mono-tabular text-lg font-bold text-[#86efac] drop-shadow-[0_1px_2px_rgba(0,0,0,0.9)]">
             ${hud.cash.toLocaleString()}

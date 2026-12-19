@@ -1,4 +1,4 @@
-name: Build iOS IPA v1.0 (Unsigned for KSign)
+name: Build iOS IPA v1.1 (Unsigned for KSign)
 
 on:
   workflow_dispatch:
@@ -80,8 +80,8 @@ jobs:
 
           PLIST="ios/App/App/Info.plist"
           /usr/libexec/PlistBuddy -c "Set :CFBundleDisplayName Solaris Coast" "$PLIST" || /usr/libexec/PlistBuddy -c "Add :CFBundleDisplayName string Solaris Coast" "$PLIST"
-          /usr/libexec/PlistBuddy -c "Set :CFBundleShortVersionString 1.0.0" "$PLIST" || /usr/libexec/PlistBuddy -c "Add :CFBundleShortVersionString string 1.0.0" "$PLIST"
-          /usr/libexec/PlistBuddy -c "Set :CFBundleVersion 1" "$PLIST" || /usr/libexec/PlistBuddy -c "Add :CFBundleVersion string 1" "$PLIST"
+          /usr/libexec/PlistBuddy -c "Set :CFBundleShortVersionString 1.1.0" "$PLIST" || /usr/libexec/PlistBuddy -c "Add :CFBundleShortVersionString string 1.1.0" "$PLIST"
+          /usr/libexec/PlistBuddy -c "Set :CFBundleVersion 2" "$PLIST" || /usr/libexec/PlistBuddy -c "Add :CFBundleVersion string 2" "$PLIST"
           /usr/libexec/PlistBuddy -c "Set :UIRequiresFullScreen true" "$PLIST" || /usr/libexec/PlistBuddy -c "Add :UIRequiresFullScreen bool true" "$PLIST"
           /usr/libexec/PlistBuddy -c "Set :UIStatusBarHidden true" "$PLIST" || /usr/libexec/PlistBuddy -c "Add :UIStatusBarHidden bool true" "$PLIST"
           /usr/libexec/PlistBuddy -c "Set :UIViewControllerBasedStatusBarAppearance false" "$PLIST" || /usr/libexec/PlistBuddy -c "Add :UIViewControllerBasedStatusBarAppearance bool false" "$PLIST"
@@ -129,7 +129,7 @@ jobs:
               clean build
           fi
 
-      - name: Package & strictly verify SolarisCoast-iOS-IPA-v1.0.ipa
+      - name: Package & strictly verify SOLARISCOAST-iOS-IPA-v1.1.ipa
         run: |
           set -euo pipefail
           APP_PATH=$(find ios/App/DerivedData/Build/Products/Release-iphoneos -maxdepth 2 -name "*.app" | head -n 1)
@@ -137,7 +137,7 @@ jobs:
           echo "Found app bundle: $APP_PATH"
 
           # Clean packaging
-          rm -rf Payload SolarisCoast-iOS-IPA-v1.0.ipa SolarisCoast-iOS-IPA-v1.0.ipa.sha256 BUILD_INFO.txt
+          rm -rf Payload SOLARISCOAST-iOS-IPA-v1.1.ipa SOLARISCOAST-iOS-IPA-v1.1.ipa.sha256 BUILD_INFO.txt
           mkdir -p Payload
           cp -R "$APP_PATH" Payload/
 
@@ -160,26 +160,27 @@ jobs:
           test "$BUNDLE_GLBS" -ge 15
 
           # Zip strictly with Payload/ at archive root (required for KSign / iOS installers)
-          zip -qry SolarisCoast-iOS-IPA-v1.0.ipa Payload
+          zip -qry SOLARISCOAST-iOS-IPA-v1.1.ipa Payload
 
           # Verify resulting IPA archive exists, passes integrity check, and is not empty/tiny
-          test -f SolarisCoast-iOS-IPA-v1.0.ipa
-          unzip -t SolarisCoast-iOS-IPA-v1.0.ipa | tail -n 5
-          IPA_BYTES=$(stat -f%z SolarisCoast-iOS-IPA-v1.0.ipa)
-          IPA_HUMAN=$(ls -lh SolarisCoast-iOS-IPA-v1.0.ipa | awk '{print $5}')
+          test -f SOLARISCOAST-iOS-IPA-v1.1.ipa
+          unzip -t SOLARISCOAST-iOS-IPA-v1.1.ipa | tail -n 5
+          IPA_BYTES=$(stat -f%z SOLARISCOAST-iOS-IPA-v1.1.ipa)
+          IPA_HUMAN=$(ls -lh SOLARISCOAST-iOS-IPA-v1.1.ipa | awk '{print $5}')
           echo "IPA size: $IPA_HUMAN ($IPA_BYTES bytes)"
           test "$IPA_BYTES" -gt 1500000
 
           # Generate SHA-256 checksum
-          shasum -a 256 SolarisCoast-iOS-IPA-v1.0.ipa > SolarisCoast-iOS-IPA-v1.0.ipa.sha256
-          SHA256=$(awk '{print $1}' SolarisCoast-iOS-IPA-v1.0.ipa.sha256)
+          shasum -a 256 SOLARISCOAST-iOS-IPA-v1.1.ipa > SOLARISCOAST-iOS-IPA-v1.1.ipa.sha256
+          SHA256=$(awk '{print $1}' SOLARISCOAST-iOS-IPA-v1.1.ipa.sha256)
           echo "SHA-256: $SHA256"
 
           cat > BUILD_INFO.txt <<EOF
-          App: Solaris Coast v1.0 (Unsigned for KSign)
+          App: Solaris Coast v1.1 (Unsigned for KSign)
+          Version: 1.1.0 (Build 2)
           Bundle ID: com.solariscoast.game
-          Artifact: SolarisCoast-iOS-IPA-v1.0
-          IPA File: SolarisCoast-iOS-IPA-v1.0.ipa
+          Artifact: SOLARISCOAST-iOS-IPA-v1.1
+          IPA File: SOLARISCOAST-iOS-IPA-v1.1.ipa
           Size: $IPA_HUMAN ($IPA_BYTES bytes)
           SHA-256: $SHA256
           Executable: $EXEC_NAME ($ARCH_INFO)
@@ -189,12 +190,13 @@ jobs:
           EOF
 
           cat >> "$GITHUB_STEP_SUMMARY" <<EOF
-          ## Solaris Coast v1.0 — iOS IPA Build Verified
+          ## Solaris Coast v1.1 — iOS IPA Build Verified
 
           | Field | Value |
           | --- | --- |
-          | **Artifact Name** | \`SolarisCoast-iOS-IPA-v1.0\` |
-          | **IPA File** | \`SolarisCoast-iOS-IPA-v1.0.ipa\` |
+          | **Artifact Name** | \`SOLARISCOAST-iOS-IPA-v1.1\` |
+          | **IPA File** | \`SOLARISCOAST-iOS-IPA-v1.1.ipa\` |
+          | **Version** | \`1.1.0\` (Build \`2\`) |
           | **File Size** | $IPA_HUMAN (\`$IPA_BYTES\` bytes) |
           | **SHA-256** | \`$SHA256\` |
           | **Bundle ID** | \`com.solariscoast.game\` |
@@ -204,32 +206,32 @@ jobs:
 
           ### Direct iPhone Safari Download (Recommended)
           GitHub **Actions Artifacts** are wrapped in a ZIP archive that iPhone Safari often fails to download.
-          Use the **Releases** tab (**v1.0**) to download \`SolarisCoast-iOS-IPA-v1.0.ipa\` directly on iPhone and import straight into **KSign**:
-          https://github.com/${{ github.repository }}/releases/tag/v1.0
+          Use the **Releases** tab (**v1.1**) to download \`SOLARISCOAST-iOS-IPA-v1.1.ipa\` directly on iPhone and import straight into **KSign**:
+          https://github.com/${{ github.repository }}/releases/tag/v1.1
           EOF
 
       - name: Upload verified GitHub Actions artifact
         uses: actions/upload-artifact@v4
         with:
-          name: SolarisCoast-iOS-IPA-v1.0
+          name: SOLARISCOAST-iOS-IPA-v1.1
           path: |
-            SolarisCoast-iOS-IPA-v1.0.ipa
-            SolarisCoast-iOS-IPA-v1.0.ipa.sha256
+            SOLARISCOAST-iOS-IPA-v1.1.ipa
+            SOLARISCOAST-iOS-IPA-v1.1.ipa.sha256
             BUILD_INFO.txt
           if-no-files-found: error
           retention-days: 30
 
-      - name: Publish direct-download IPA to GitHub Release v1.0 (iPhone Safari + KSign friendly)
+      - name: Publish direct-download IPA to GitHub Release v1.1 (iPhone Safari + KSign friendly)
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v1.0
-          name: Solaris Coast v1.0 (Unsigned iOS IPA for KSign)
+          tag_name: v1.1
+          name: Solaris Coast v1.1 (Unsigned iOS IPA for KSign)
           body_path: RELEASE_NOTES.md
           prerelease: false
           make_latest: true
           files: |
-            SolarisCoast-iOS-IPA-v1.0.ipa
-            SolarisCoast-iOS-IPA-v1.0.ipa.sha256
+            SOLARISCOAST-iOS-IPA-v1.1.ipa
+            SOLARISCOAST-iOS-IPA-v1.1.ipa.sha256
             BUILD_INFO.txt
             ASSET_MANIFEST.md
         env:

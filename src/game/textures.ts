@@ -23,6 +23,11 @@ export interface TextureBundle {
   poolTile: THREE.CanvasTexture;
   marbleDeck: THREE.CanvasTexture;
   fireball: THREE.CanvasTexture;
+  footprint: THREE.CanvasTexture;
+  tireTrackSand: THREE.CanvasTexture;
+  waterRipple: THREE.CanvasTexture;
+  hardwood: THREE.CanvasTexture;
+  dinerTile: THREE.CanvasTexture;
   dispose: () => void;
 }
 
@@ -451,6 +456,68 @@ export function createProceduralTextures(renderer: THREE.WebGLRenderer): Texture
   fbCtx.fillRect(0, 0, 128, 128);
   const fireball = track(configureColorTexture(fbC, 1, 1, 1, false));
 
+  // 21. Sand Footprint decal (soft depressed oval impression)
+  const [fpC, fpCtx] = makeCanvas(64, 64);
+  const fpGrad = fpCtx.createRadialGradient(32, 30, 4, 32, 32, 20);
+  fpGrad.addColorStop(0, 'rgba(110,82,48,0.62)');
+  fpGrad.addColorStop(0.68, 'rgba(135,104,64,0.38)');
+  fpGrad.addColorStop(1, 'rgba(135,104,64,0)');
+  fpCtx.fillStyle = fpGrad;
+  fpCtx.save();
+  fpCtx.scale(0.62, 1.15);
+  fpCtx.fillRect(0, 0, 110, 64);
+  fpCtx.restore();
+  const footprint = track(configureColorTexture(fpC, 1, 1, 1, false));
+
+  // 22. Sand / Mud Tire Track decal
+  const [ttC, ttCtx] = makeCanvas(64, 64);
+  ttCtx.fillStyle = 'rgba(105,80,50,0.45)';
+  ttCtx.fillRect(8, 0, 14, 64);
+  ttCtx.fillRect(42, 0, 14, 64);
+  ttCtx.fillStyle = 'rgba(65,45,25,0.48)';
+  for (let y = 0; y < 64; y += 10) {
+    ttCtx.fillRect(8, y, 14, 3);
+    ttCtx.fillRect(42, y, 14, 3);
+  }
+  const tireTrackSand = track(configureColorTexture(ttC, maxAniso, 1, 1, false));
+
+  // 23. Expanding Water Splash Ripple Ring
+  const [wrC, wrCtx] = makeCanvas(128, 128);
+  wrCtx.strokeStyle = 'rgba(225,245,255,0.82)';
+  wrCtx.lineWidth = 6;
+  wrCtx.beginPath();
+  wrCtx.arc(64, 64, 46, 0, Math.PI * 2);
+  wrCtx.stroke();
+  wrCtx.strokeStyle = 'rgba(186,230,253,0.45)';
+  wrCtx.lineWidth = 4;
+  wrCtx.beginPath();
+  wrCtx.arc(64, 64, 30, 0, Math.PI * 2);
+  wrCtx.stroke();
+  const waterRipple = track(configureColorTexture(wrC, 1, 1, 1, false));
+
+  // 24. Warm Oak Hardwood Interior Planks (Casa Solis)
+  const [hwC, hwCtx] = makeCanvas(256, 256);
+  hwCtx.fillStyle = '#8b6340';
+  hwCtx.fillRect(0, 0, 256, 256);
+  for (let y = 0; y < 256; y += 32) {
+    const shade = Math.floor((hash2D(1, y) - 0.5) * 28);
+    hwCtx.fillStyle = `rgb(${142 + shade},${101 + Math.floor(shade * 0.7)},${66 + Math.floor(shade * 0.5)})`;
+    hwCtx.fillRect(0, y + 1, 256, 30);
+    hwCtx.fillStyle = 'rgba(42,26,14,0.35)';
+    hwCtx.fillRect(0, y, 256, 2);
+  }
+  const hardwood = track(configureColorTexture(hwC, maxAniso, 4, 4));
+
+  // 25. Retro Coastal Diner Checkered Floor Tile
+  const [dtC, dtCtx] = makeCanvas(256, 256);
+  for (let y = 0; y < 256; y += 32) {
+    for (let x = 0; x < 256; x += 32) {
+      dtCtx.fillStyle = ((x + y) / 32) % 2 === 0 ? '#f1ede6' : '#1e293b';
+      dtCtx.fillRect(x, y, 32, 32);
+    }
+  }
+  const dinerTile = track(configureColorTexture(dtC, maxAniso, 3, 2));
+
   return {
     road,
     roadRoughness,
@@ -474,6 +541,11 @@ export function createProceduralTextures(renderer: THREE.WebGLRenderer): Texture
     poolTile,
     marbleDeck,
     fireball,
+    footprint,
+    tireTrackSand,
+    waterRipple,
+    hardwood,
+    dinerTile,
     dispose: () => {
       all.forEach((t) => t.dispose());
     },

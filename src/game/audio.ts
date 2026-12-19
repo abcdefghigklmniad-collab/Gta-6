@@ -1,4 +1,5 @@
 import { RadioStationId, VehicleKind, WeatherType } from './types';
+import { SurfaceType } from './worldData';
 
 export class SolarisAudio {
   private ctx: AudioContext | null = null;
@@ -151,6 +152,8 @@ export class SolarisAudio {
     isSprinting: boolean,
     isSwimming: boolean,
     isPlaying: boolean,
+    surface: SurfaceType = 'asphalt',
+    isInterior = false,
   ): void {
     if (!this.ready || !this.ctx || !this.engineGain || !this.engineOsc1 || !this.engineOsc2 || !this.engineFilter) {
       return;
@@ -219,23 +222,24 @@ export class SolarisAudio {
       }
     }
 
-    // Weather ambience
+    // Weather ambience (softly muffled indoors)
+    const extMult = isInterior ? 0.25 : 1.0;
     if (this.rainGain) {
-      const target = weather === 'storm' ? 0.12 : weather === 'rain' ? 0.075 : 0;
+      const target = (weather === 'storm' ? 0.12 : weather === 'rain' ? 0.075 : 0) * extMult;
       this.rainGain.gain.setTargetAtTime(target, t, 0.3);
     }
     if (this.surfGain) {
-      const target = 0.015 + beachProximity * 0.06;
+      const target = (0.015 + beachProximity * 0.06) * extMult;
       this.surfGain.gain.setTargetAtTime(target, t, 0.25);
     }
 
-    // Footsteps / swimming splash
+    // Surface-specific footsteps / swimming splash
     if (!inVehicle && isMovingOnFoot) {
-      const interval = isSwimming ? 0.62 : isSprinting ? 0.27 : 0.42;
+      const interval = isSwimming ? 0.62 : isSprinting ? (surface === 'mud' ? 0.34 : 0.27) : surface === 'sand' ? 0.46 : 0.42;
       this.footstepTimer += dt;
       if (this.footstepTimer >= interval) {
         this.footstepTimer = 0;
-        this.playFootstep(isSwimming);
+        this.playFootstep(isSwimming ? 'water' : surface);
       }
     } else {
       this.footstepTimer = 0.2;
@@ -336,20 +340,61 @@ export class SolarisAudio {
     osc.stop(startTime + dur + 0.02);
   }
 
-  private playFootstep(splash: boolean): void {
+  private playFootstep(surface: SurfaceType): void {
     if (!this.ctx || !this.masterGain) return;
     const now = this.ctx.currentTime;
     const osc = this.ctx.createOscillator();
     const g = this.ctx.createGain();
-    osc.type = splash ? 'triangle' : 'sine';
-    osc.frequency.setValueAtTime(splash ? 210 : 120 + Math.random() * 28, now);
-    osc.frequency.exponentialRampToValueAtTime(splash ? 95 : 48, now + (splash ? 0.11 : 0.055));
-    g.gain.setValueAtTime(splash ? 0.065 : 0.045, now);
-    g.gain.exponentialRampToValueAtTime(0.001, now + (splash ? 0.12 : 0.06));
+    const isWater = surface === 'water';
+    const isSoft = surface === 'sand' || surface === 'mud' || surface === 'grass';
+    const isInterior = surface === 'interior';
+
+    osc.type = isWater ? 'triangle' : isInterior ? 'sine' : isSoft ? 'triangle' : 'sine';
+    const startFreq = isWater
+      ? 220 + Math.random() * 40
+      : surface === 'mud'
+        ? 85 + Math.random() * 18
+        : surface === 'sand'
+          ? 155 + Math.random() * 35
+          : surface === 'grass'
+            ? 140 + Math.random() * 25
+            : isInterior
+              ? 185 + Math.random() * 20
+              : 125 + Math.random() * 28;
+    const dur = isWater ? 0.13 : surface === 'mud' ? 0.095 : surface === 'sand' ? 0.075 : 0.055;
+    const peak = isWater ? 0.068 : surface === 'interior' ? 0.05 : surface === 'sand' ? 0.035 : 0.045;
+
+    osc.frequency.setValueAtTime(startFreq, now);
+    osc.frequency.exponentialRampToValueAtTime(isWater ? 85 : surface === 'mud' ? 36 : 48, now + dur);
+    g.gain.setValueAtTime(peak, now);
+    g.gain.exponentialRampToValueAtTime(0.001, now + dur + 0.01);
     osc.connect(g);
     g.connect(this.masterGain);
     osc.start(now);
-    osc.stop(now + 0.13);
+    osc.stop(now + dur + 0.02);
+
+    // Subtle crunch noise for sand, grass, mud, and water splashes
+    if (isWater || isSoft) {
+      const nLen = Math.floor(this.ctx.sampleRate * (isWater ? 0.09 : 0.05));
+      const nBuf = this.ctx.createBuffer(1, nLen, this.ctx.sampleRate);
+      const d = nBuf.getChannelData(0);
+      for (let i = 0; i < nLen; i++) {
+        d[i] = (Math.random() * 2 - 1) * (1 - i / nLen);
+      }
+      const src = this.ctx.createBufferSource();
+      src.buffer = nBuf;
+      const flt = this.ctx.createBiquadFilter();
+      flt.type = 'bandpass';
+      flt.frequency.value = isWater ? 1400 : surface === 'mud' ? 420 : surface === 'sand' ? 2400 : 1700;
+      flt.Q.value = surface === 'sand' ? 1.1 : 0.9;
+      const ng = this.ctx.createGain();
+      ng.gain.setValueAtTime(isWater ? 0.05 : surface === 'sand' ? 0.035 : 0.025, now);
+      ng.gain.exponentialRampToValueAtTime(0.001, now + (isWater ? 0.09 : 0.05));
+      src.connect(flt);
+      flt.connect(ng);
+      ng.connect(this.masterGain);
+      src.start(now);
+    }
   }
 
   public playImpact(strength: number): void {

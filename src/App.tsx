@@ -89,6 +89,7 @@ export default function App() {
           onRespawn={() => engineRef.current?.respawnAfterFail()}
           onSelectWeapon={(id) => engineRef.current?.selectWeapon(id)}
           onToggleCamera={() => engineRef.current?.toggleCameraMode()}
+          onFastTravel={(x, z, label) => engineRef.current?.fastTravel(x, z, label)}
         />
       )}
 

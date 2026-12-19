@@ -228,14 +228,8 @@ export function buildVehicleModel(
     irr.position.set(w * 0.44, yRear, -len * 0.49);
     bodyGroup.add(il, ilr, ir, irr);
 
-    // Real dynamic headlight beam spotlight (switched on at dusk/night/storm)
-    if (!kind.includes('boat')) {
-      headlightBeam = new THREE.SpotLight('#fff1c7', 0, 48, Math.PI / 5.5, 0.55, 1.4);
-      headlightBeam.position.set(0, yFront + 0.15, len * 0.48);
-      headlightBeam.target.position.set(0, 0.0, len * 0.5 + 24);
-      bodyGroup.add(headlightBeam);
-      bodyGroup.add(headlightBeam.target);
-    }
+    // Dynamic headlight lighting is handled by 1 shared SpotLight in SolarisEngine
+    // to eliminate ~38 per-car SpotLights from every PBR shader on iPhone XR.
   };
 
   if (kind === 'sports') {
@@ -385,11 +379,8 @@ export function buildVehicleModel(
       blue.position.set(0.36, 1.73, -0.05);
       bodyGroup.add(barBase, red, blue);
 
-      policeSpotRed = new THREE.PointLight('#ff3b30', 0, 18);
-      policeSpotRed.position.set(-0.6, 2.25, 0);
-      policeSpotBlue = new THREE.PointLight('#3b82f6', 0, 18);
-      policeSpotBlue.position.set(0.6, 2.25, 0);
-      bodyGroup.add(policeSpotRed, policeSpotBlue);
+      // Dynamic red/blue strobe illumination is driven by 1 shared pair in SolarisEngine
+      // so multiple police units never blow up Metal WebGL fragment shader light counts.
     } else {
       [-0.76, 0.76].forEach((rx) => {
         const rail = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.08, 2.38), chromeMat);

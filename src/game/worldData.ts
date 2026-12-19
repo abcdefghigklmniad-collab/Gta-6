@@ -9,6 +9,32 @@ export const BRIDGE_X_END = 275;
 export const BRIDGE_HALF_WIDTH = 8.5;
 export const HOUSE_POS = { x: -315, z: -42 };
 
+export type SurfaceType = 'asphalt' | 'sand' | 'mud' | 'grass' | 'water' | 'interior';
+
+export interface TeleportSpot {
+  id: string;
+  label: string;
+  subtitle: string;
+  x: number;
+  z: number;
+  yaw?: number;
+  color: string;
+}
+
+export const FAST_TELEPORT_LOCATIONS: TeleportSpot[] = [
+  { id: 'home', label: 'Our House · Casa Solis', subtitle: 'Interior, Pool & Weapons', x: HOUSE_POS.x + 14, z: HOUSE_POS.z, yaw: -Math.PI / 2, color: '#f59e0b' },
+  { id: 'mirage', label: 'Club Mirage (Interior)', subtitle: 'VIP Neon Lounge', x: 76, z: -125, yaw: -Math.PI / 2, color: '#c084fc' },
+  { id: 'diner', label: 'Palms Diner (Interior)', subtitle: 'Coastal Diner & Booths', x: -152, z: -18, yaw: Math.PI, color: '#22c55e' },
+  { id: 'downtown', label: 'Downtown Skyline', subtitle: 'Skyscrapers & Garage', x: -20, z: -10, yaw: 0, color: '#38bdf8' },
+  { id: 'beach', label: 'Bayfront Beach', subtitle: 'Sand, Waves & Sunset Strip', x: 132, z: -18, yaw: Math.PI / 2, color: '#fbbf24' },
+  { id: 'airport', label: 'Solaris Airport', subtitle: 'Runway & Helipad', x: 82, z: -268, yaw: -Math.PI / 2, color: '#94a3b8' },
+  { id: 'port', label: 'Harbor Port', subtitle: 'Docks & Cargo Cranes', x: 28, z: 222, yaw: 0, color: '#fb923c' },
+  { id: 'marina', label: 'Marina Island', subtitle: 'Lighthouse & Safehouse', x: 338, z: -32, yaw: 0, color: '#06b6d4' },
+  { id: 'palmkey', label: 'Palm Key South', subtitle: 'Tropical Resort Island', x: 388, z: 268, yaw: 0, color: '#2dd4bf' },
+  { id: 'bayou', label: 'Cypress Bayou', subtitle: 'Mud Marsh & Alligators', x: -265, z: 218, yaw: Math.PI, color: '#14b8a6' },
+  { id: 'ridge', label: 'Pine Ridge Bluffs', subtitle: 'Forest Hills Overlook', x: -292, z: -288, yaw: 0, color: '#84cc16' },
+];
+
 export interface BoxCollider {
   minX: number;
   maxX: number;
@@ -263,15 +289,27 @@ export const BUILDINGS: BuildingDef[] = [
 ];
 
 export const STATIC_COLLIDERS: BoxCollider[] = [
-  ...BUILDINGS.map((b) => ({
+  ...BUILDINGS.filter(
+    (b) =>
+      // Exclude Club Mirage & Palms Diner solid shells so players can walk straight into their interiors!
+      !(b.x === 66 && b.z === -132) && !(b.x === -152 && b.z === -32),
+  ).map((b) => ({
     minX: b.x - b.w * 0.5,
     maxX: b.x + b.w * 0.5,
     minZ: b.z - b.d * 0.5,
     maxZ: b.z + b.d * 0.5,
     height: b.h,
   })),
-  // Casa Solis main residence back wall & upper wing collider (walk-in patio stays open!)
-  { minX: HOUSE_POS.x - 16, maxX: HOUSE_POS.x - 2, minZ: HOUSE_POS.z - 11, maxZ: HOUSE_POS.z + 11, height: 8, label: 'Casa Solis' },
+  // Club Mirage walk-in back/side walls (front facing +X stays wide open!)
+  { minX: 54, maxX: 56, minZ: -148, maxZ: -116, height: 10, label: 'Club Mirage Back' },
+  { minX: 54, maxX: 77, minZ: -148, maxZ: -146, height: 10, label: 'Club Mirage North' },
+  { minX: 54, maxX: 77, minZ: -118, maxZ: -116, height: 10, label: 'Club Mirage South' },
+  // Palms Diner walk-in back wall (front facing +Z stays open!)
+  { minX: -162, maxX: -142, minZ: -40, maxZ: -38, height: 6, label: 'Palms Diner Back' },
+  // Casa Solis back wall only (walk-in living room, kitchen, bedroom & armory stay wide open!)
+  { minX: HOUSE_POS.x - 16, maxX: HOUSE_POS.x - 14.4, minZ: HOUSE_POS.z - 12, maxZ: HOUSE_POS.z + 12, height: 8, label: 'Casa Solis Back Wall' },
+  { minX: HOUSE_POS.x - 16, maxX: HOUSE_POS.x + 2, minZ: HOUSE_POS.z - 12.2, maxZ: HOUSE_POS.z - 10.6, height: 8, label: 'Casa Solis North Wall' },
+  { minX: HOUSE_POS.x - 16, maxX: HOUSE_POS.x + 2, minZ: HOUSE_POS.z + 10.6, maxZ: HOUSE_POS.z + 12.2, height: 8, label: 'Casa Solis South Wall' },
   // Lighthouse tower
   { minX: 389, maxX: 401, minZ: 109, maxZ: 121, height: 34, label: 'Lighthouse' },
 ];
@@ -415,4 +453,43 @@ export function isOnRoad(x: number, z: number, pad = 0): boolean {
     if (dx * dx + dz * dz <= hw * hw) return true;
   }
   return false;
+}
+
+/**
+ * Synchronized ocean wave displacement math shared between the GPU ocean shader
+ * and CPU buoyancy for boats, sailboats, and swimming characters.
+ */
+export function waveHeightAt(x: number, z: number, time: number, stormFactor = 0): number {
+  const amp = 0.22 + stormFactor * 0.34;
+  const w1 = Math.sin(x * 0.085 + time * 1.45) * Math.cos(z * 0.065 + time * 1.15);
+  const w2 = Math.sin((x - z) * 0.14 - time * 1.85) * 0.45;
+  return WATER_Y + (w1 + w2) * amp;
+}
+
+/**
+ * Determines physical ground material under any world position for surface-specific
+ * driving grip, footsteps, footprints, tire tracks, dust, and water splashes.
+ */
+export function getSurfaceType(x: number, z: number): SurfaceType {
+  // Walk-in interiors
+  if (x >= HOUSE_POS.x - 16 && x <= HOUSE_POS.x + 6 && Math.abs(z - HOUSE_POS.z) <= 12) {
+    return 'interior';
+  }
+  if (x >= 55 && x <= 78 && z >= -148 && z <= -116) {
+    return 'interior';
+  }
+  if (x >= -162 && x <= -142 && z >= -39 && z <= -25) {
+    return 'interior';
+  }
+
+  const gy = surfaceHeightAt(x, z);
+  if (gy < WATER_Y - 0.18) return 'water';
+  if (isOnRoad(x, z, 2.2)) return 'asphalt';
+  // Airport tarmac
+  if (x >= -135 && x <= 135 && z >= -332 && z <= -298) return 'asphalt';
+  // Cypress Bayou mud/marsh
+  if (x < -165 && x > -465 && z > 155 && z < 365) return 'mud';
+  // Beach sand & island shorelines
+  if (gy < 1.05 || (x > 112 && x < 165) || (x > 265 && gy < 1.28)) return 'sand';
+  return 'grass';
 }
