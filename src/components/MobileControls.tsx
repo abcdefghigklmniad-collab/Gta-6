@@ -26,7 +26,7 @@ interface MobileControlsProps {
   onHorn: () => void;
   onLights: () => void;
   onFire: () => void;
-  onCycleWeapon: () => void;
+  onOpenWeaponWheel: () => void;
   onReload: () => void;
   onToggleAim: () => void;
 }
@@ -43,7 +43,7 @@ export function MobileControls({
   onHorn,
   onLights,
   onFire,
-  onCycleWeapon,
+  onOpenWeaponWheel,
   onReload,
   onToggleAim,
 }: MobileControlsProps) {
@@ -234,10 +234,10 @@ export function MobileControls({
             <div className="flex items-center gap-2">
               <button
                 type="button"
-                aria-label="Switch weapon"
+                aria-label="Open weapon wheel"
                 onClick={(e) => {
                   e.stopPropagation();
-                  onCycleWeapon();
+                  onOpenWeaponWheel();
                 }}
                 className="h-10 px-3 rounded-full hud-panel flex items-center text-[10px] font-bold text-[#fde68a] active:bg-[#f59e0b]/40"
               >

@@ -5,6 +5,7 @@ import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js'
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import {
   CharacterStyle,
+  DEFAULT_CONTROLLER_BINDINGS,
   DialogueLine,
   GameMode,
   GameSettings,
@@ -14,6 +15,7 @@ import {
   InteractiveZone,
   MinimapBlip,
   MissionDef,
+  PoliceAlertState,
   ProtagonistId,
   PROTAGONISTS,
   RadioStationId,
@@ -71,6 +73,10 @@ const DEFAULT_SETTINGS: GameSettings = {
   muted: false,
   showTouchControls: 'auto',
   cameraSensitivity: 1.0,
+  aimSensitivity: 0.72,
+  invertY: false,
+  controllerDeadzone: 0.16,
+  controllerBindings: { ...DEFAULT_CONTROLLER_BINDINGS },
 };
 
 const DEFAULT_STYLES: Record<ProtagonistId, CharacterStyle> = {
@@ -111,6 +117,7 @@ interface VehicleEntity {
   pitch: number;
   roll: number;
   deformation: number;
+  damageZones?: { front: number; rear: number; left: number; right: number; windows: number };
   headlights: boolean;
   indicator: IndicatorState;
   isTraffic?: boolean;
@@ -236,6 +243,11 @@ export class SolarisEngine {
   private wantedLevel = 0;
   private wantedHeat = 0; // seconds since last seen
   private isInSight = false;
+  private policeState: PoliceAlertState = 'clear';
+  private bustProgress = 0; // 0..1 escalating detainment meter
+  private arrestWarning: string | null = null;
+  private arrestCutsceneTimer = 0;
+  private lastSeenPos = { x: 92, z: -18 };
   private timeOfDay = 17.5; // Gorgeous golden hour start
   private weather: WeatherType = 'clear';
   private weatherTimer = 75;
@@ -251,6 +263,7 @@ export class SolarisEngine {
   };
   private vehicleStyle: VehicleStyle = { ...DEFAULT_VEHICLE_STYLE };
   private ownedVehicles: VehicleKind[] = ['sports', 'motorcycle'];
+  private unlockedHomes: string[] = ['lucas_home', 'maya_home'];
 
   // Player Physics
   private playerRig!: CharacterRig;
@@ -264,6 +277,11 @@ export class SolarisEngine {
   private jumpBufferTimer = 0;
   private isSwimming = false;
   private isCrouching = false;
+  private isResting = false;
+  private landingCompress = 0;
+  private prevOnGround = true;
+  private turnLean = 0;
+  private prevPYaw = Math.PI;
   private walkPhase = 0;
   private activeVehicle: VehicleEntity | null = null;
 
@@ -387,6 +405,12 @@ export class SolarisEngine {
   private lastPointerY = 0;
   private activePointerId: number | null = null;
   private hasController = false;
+  private controllerName = '';
+  private controllerRightStick = { x: 0, y: 0 };
+  private gpPrevButtons: boolean[] = [];
+  private gpWeaponWheelActive = false;
+  private onWeaponWheelChange?: (open: boolean) => void;
+  private travelLabel: string | null = null;
   private indicatorBlinkTimer = 0;
   private nextVehId = 1;
 
@@ -966,8 +990,19 @@ export class SolarisEngine {
 
   private handleGamepadChange = (): void => {
     const pads = navigator.getGamepads ? navigator.getGamepads() : [];
-    this.hasController = Array.from(pads).some((p) => Boolean(p));
+    const active = Array.from(pads).find((p) => Boolean(p)) ?? null;
+    this.hasController = Boolean(active);
+    this.controllerName = active?.id ?? '';
+    this.emitHud();
   };
+
+  public setWeaponWheelCallback(cb: (open: boolean) => void): void {
+    this.onWeaponWheelChange = cb;
+  }
+
+  public setWeaponWheelOpen(open: boolean): void {
+    this.gpWeaponWheelActive = open;
+  }
 
   private handleBlur = (): void => {
     this.keys = {};
@@ -999,7 +1034,6 @@ export class SolarisEngine {
       if (e.code === 'KeyF') this.triggerFire();
       if (e.code === 'KeyH') this.triggerHorn();
       if (e.code === 'KeyL') this.toggleHeadlights();
-      if (e.code === 'KeyQ') this.cycleWeapon(1);
       if (e.code === 'KeyR') this.reloadWeapon();
       if (e.code === 'KeyZ') this.toggleIndicator('left');
       if (e.code === 'KeyX') this.toggleIndicator('right');
@@ -1011,10 +1045,6 @@ export class SolarisEngine {
       if (e.code === 'Digit5') this.selectWeapon('rifle');
       if (e.code === 'Digit6') this.selectWeapon('sniper');
       if (e.code === 'Digit7') this.selectWeapon('rpg');
-      if (e.code === 'Tab') {
-        e.preventDefault();
-        this.switchProtagonist(this.protagonist === 'lucas' ? 'maya' : 'lucas');
-      }
       if (e.code === 'KeyV') this.toggleCameraMode();
       if (e.code === 'KeyC') this.isCrouching = !this.isCrouching;
       if (e.code === 'Space') this.jumpBufferTimer = 0.16;
@@ -1051,9 +1081,10 @@ export class SolarisEngine {
     this.pointerMovedDist += Math.hypot(dx, dy);
     this.lastPointerX = e.clientX;
     this.lastPointerY = e.clientY;
-    const sens = (this.isAiming ? 0.0028 : 0.0046) * this.settings.cameraSensitivity;
+    const sens = (this.isAiming ? 0.0028 * this.settings.aimSensitivity : 0.0046) * this.settings.cameraSensitivity;
     this.camYaw -= dx * sens;
-    this.camPitch = Math.max(-0.24, Math.min(0.88, this.camPitch + dy * sens));
+    const inv = this.settings.invertY ? -1 : 1;
+    this.camPitch = Math.max(-0.34, Math.min(0.88, this.camPitch + dy * sens * inv));
   };
 
   private handlePointerUp = (e: PointerEvent): void => {
@@ -1176,24 +1207,39 @@ export class SolarisEngine {
     } else if (zone.kind === 'house') {
       this.wantedLevel = 0;
       this.wantedHeat = 0;
+      this.bustProgress = 0;
+      this.policeState = 'clear';
+      this.arrestWarning = null;
       this.health = 100;
       this.armor = 100;
+      this.stamina = 100;
+      this.isResting = true;
       this.restockAllWeapons();
       this.saveGame('auto', 'Auto Save');
       this.audio.playChime('mission');
-      this.showBanner('Casa Solis · Home', 'Health, Armor & All Weapons Restocked', '#f59e0b');
+      this.showBanner("Lucas's Home · Casa Solis", 'Rested, Healed, Saved & Armory Full', '#f59e0b');
+      window.setTimeout(() => { this.isResting = false; }, 1600);
     } else if (zone.kind === 'safehouse') {
       this.wantedLevel = 0;
       this.wantedHeat = 0;
+      this.bustProgress = 0;
+      this.policeState = 'clear';
+      this.arrestWarning = null;
       this.health = 100;
+      this.armor = 100;
+      this.stamina = 100;
+      this.isResting = true;
       this.restockAllWeapons();
       this.saveGame('auto', 'Auto Save');
       this.audio.playChime('mission');
-      this.showBanner('Safehouse', 'Heat Cleared, Weapons Full & Saved', zone.color);
+      this.showBanner("Maya's Home · Marina Villa", 'Rested, Healed, Saved & Armory Full', zone.color);
+      window.setTimeout(() => { this.isResting = false; }, 1600);
     } else if (zone.kind === 'garage' || zone.kind === 'gas') {
       if (this.activeVehicle) {
         this.activeVehicle.health = this.activeVehicle.maxHealth;
         this.activeVehicle.deformation = 0;
+        this.activeVehicle.damageZones = { front: 0, rear: 0, left: 0, right: 0, windows: 0 };
+        this.activeVehicle.rig.bodyGroup.scale.set(1, 1, 1);
       }
       this.audio.playChime('cash');
       this.showBanner(zone.label, 'Repair & Customize Ready', zone.color);
@@ -1780,21 +1826,30 @@ export class SolarisEngine {
   }
 
   public fastTravel(x: number, z: number, label: string): void {
-    const y = Math.max(WATER_Y + 0.5, surfaceHeightAt(x, z));
-    if (this.activeVehicle) {
-      this.activeVehicle.x = x;
-      this.activeVehicle.y = y;
-      this.activeVehicle.z = z;
-      this.activeVehicle.speed = 0;
-      this.activeVehicle.rig.group.position.set(x, y, z);
-    }
-    this.px = x;
-    this.py = y;
-    this.pz = z;
-    this.playerRig.group.position.set(x, y, z);
+    this.travelLabel = label;
     this.mode = 'playing';
-    this.showBanner(label, 'Fast Travelled', '#14b8a6');
     this.emitHud();
+    window.setTimeout(() => {
+      if (this.disposed) return;
+      const y = Math.max(WATER_Y + 0.5, surfaceHeightAt(x, z));
+      if (this.activeVehicle) {
+        this.activeVehicle.x = x;
+        this.activeVehicle.y = y;
+        this.activeVehicle.z = z;
+        this.activeVehicle.speed = 0;
+        this.activeVehicle.rig.group.position.set(x, y, z);
+      }
+      this.px = x;
+      this.py = y;
+      this.pz = z;
+      this.playerRig.group.position.set(x, y, z);
+      this.camPos.set(x + Math.sin(this.camYaw) * 8, y + 4.5, z + Math.cos(this.camYaw) * 8);
+      this.camLook.set(x, y + 1.6, z);
+      this.world.streaming.update(this.camera, this.px, this.pz);
+      this.travelLabel = null;
+      this.showBanner(label, 'Arrived Safely', '#14b8a6');
+      this.emitHud();
+    }, 320);
   }
 
   public startMission(missionId: string): void {
@@ -1858,6 +1913,10 @@ export class SolarisEngine {
     this.armor = 50;
     this.wantedLevel = 0;
     this.wantedHeat = 0;
+    this.bustProgress = 0;
+    this.policeState = 'clear';
+    this.arrestWarning = null;
+    this.arrestCutsceneTimer = 0;
     this.px = 92;
     this.pz = -18;
     this.py = surfaceHeightAt(this.px, this.pz);
@@ -1912,6 +1971,7 @@ export class SolarisEngine {
       },
       vehicleStyle: { ...this.vehicleStyle },
       ownedVehicles: [...this.ownedVehicles],
+      unlockedHomes: [...this.unlockedHomes],
       timeOfDay: this.timeOfDay,
       weather: this.weather,
       settings: { ...this.settings },
@@ -1939,9 +1999,17 @@ export class SolarisEngine {
       this.characterStyles = d.characterStyles ?? this.characterStyles;
       this.vehicleStyle = d.vehicleStyle ?? this.vehicleStyle;
       this.ownedVehicles = d.ownedVehicles ?? this.ownedVehicles;
+      this.unlockedHomes = d.unlockedHomes ?? ['lucas_home', 'maya_home'];
       this.timeOfDay = d.timeOfDay ?? 17.5;
       this.weather = d.weather ?? 'clear';
-      this.settings = { ...DEFAULT_SETTINGS, ...(d.settings ?? {}) };
+      this.settings = {
+        ...DEFAULT_SETTINGS,
+        ...(d.settings ?? {}),
+        controllerBindings: {
+          ...DEFAULT_CONTROLLER_BINDINGS,
+          ...(d.settings?.controllerBindings ?? {}),
+        },
+      };
       this.switchProtagonist(d.protagonist ?? 'lucas', false);
       this.px = d.position.x;
       this.pz = d.position.z;
@@ -2087,20 +2155,87 @@ export class SolarisEngine {
       if (this.saveToastTimer <= 0) this.saveToast = null;
     }
 
-    // Read Gamepad if connected
+    // Read DualShock 4 / Standard Gamepad API if connected
     let gpMoveX = 0;
     let gpMoveY = 0;
     let gpGas = false;
     let gpBrake = false;
-    if (navigator.getGamepads && this.mode === 'playing') {
+    let gpSprint = false;
+    let gpFire = false;
+    let gpAim = false;
+    if (navigator.getGamepads) {
       const pad = Array.from(navigator.getGamepads()).find((p) => p);
       if (pad) {
-        if (Math.abs(pad.axes[0]) > 0.15) gpMoveX = pad.axes[0];
-        if (Math.abs(pad.axes[1]) > 0.15) gpMoveY = -pad.axes[1];
-        if (Math.abs(pad.axes[2]) > 0.15) this.camYaw -= pad.axes[2] * 2.2 * dt;
-        gpGas = Boolean(pad.buttons[7]?.pressed);
-        gpBrake = Boolean(pad.buttons[6]?.pressed);
-        if (pad.buttons[0]?.pressed) this.jumpBufferTimer = 0.1;
+        if (!this.hasController) {
+          this.hasController = true;
+          this.controllerName = pad.id || 'Wireless Controller';
+        }
+        const dz = this.settings.controllerDeadzone;
+        const b = this.settings.controllerBindings;
+        const ax0 = pad.axes[0] ?? 0;
+        const ax1 = pad.axes[1] ?? 0;
+        const ax2 = pad.axes[2] ?? 0;
+        const ax3 = pad.axes[3] ?? 0;
+        if (Math.abs(ax0) > dz) gpMoveX = ax0;
+        if (Math.abs(ax1) > dz) gpMoveY = -ax1;
+        this.controllerRightStick.x = Math.abs(ax2) > dz ? ax2 : 0;
+        this.controllerRightStick.y = Math.abs(ax3) > dz ? ax3 : 0;
+
+        const pressed = (idx: number) => Boolean(pad.buttons[idx]?.pressed);
+        const justBtn = (idx: number) => pressed(idx) && !this.gpPrevButtons[idx];
+
+        // Options button toggles pause in playing/paused mode
+        if (justBtn(b.pause)) {
+          if (this.mode === 'playing') this.setMode('paused');
+          else if (this.mode === 'paused') this.setMode('playing');
+        }
+
+        if (this.mode === 'playing') {
+          // L1 opens/holds Weapon Wheel — right stick selects slice instead of rotating camera
+          const wheelHeld = pressed(b.weaponWheel);
+          if (wheelHeld !== this.gpWeaponWheelActive) {
+            this.gpWeaponWheelActive = wheelHeld;
+            this.onWeaponWheelChange?.(wheelHeld);
+          }
+
+          if (!this.gpWeaponWheelActive) {
+            const lookSens = (this.isAiming ? 1.45 * this.settings.aimSensitivity : 2.55) * this.settings.cameraSensitivity;
+            if (Math.abs(ax2) > dz) this.camYaw -= ax2 * lookSens * dt;
+            const inv = this.settings.invertY ? -1 : 1;
+            if (Math.abs(ax3) > dz) {
+              this.camPitch = Math.max(-0.34, Math.min(0.88, this.camPitch + ax3 * lookSens * 0.72 * inv * dt));
+            }
+          }
+
+          // Triggers (L2/R2) — analog value friendly
+          gpGas = (pad.buttons[b.fire]?.value ?? 0) > 0.25 || pressed(b.fire);
+          gpBrake = (pad.buttons[b.aim]?.value ?? 0) > 0.25 || pressed(b.aim);
+          gpFire = !this.activeVehicle && gpGas;
+          gpAim = !this.activeVehicle && gpBrake;
+          gpSprint = pressed(b.sprint);
+
+          if (justBtn(b.jump)) this.jumpBufferTimer = 0.16;
+          if (justBtn(b.crouch)) this.isCrouching = !this.isCrouching;
+          if (justBtn(b.interact)) {
+            if (this.activeVehicle) this.triggerHorn();
+            else this.triggerInteract();
+          }
+          if (justBtn(b.enterExit)) this.triggerInteract();
+          if (justBtn(b.reload)) this.reloadWeapon();
+          if (justBtn(b.camera)) this.toggleCameraMode();
+          // D-pad up/down radio & headlights, left/right weapon quick cycle
+          if (justBtn(12)) this.toggleHeadlights();
+          if (justBtn(13)) this.cycleRadio();
+          if (justBtn(14)) this.cycleWeapon(-1);
+          if (justBtn(15)) this.cycleWeapon(1);
+        }
+
+        this.gpPrevButtons = pad.buttons.map((bt) => Boolean(bt?.pressed));
+      } else if (this.hasController) {
+        this.hasController = false;
+        this.controllerName = '';
+        this.controllerRightStick.x = 0;
+        this.controllerRightStick.y = 0;
       }
     }
 
@@ -2118,6 +2253,12 @@ export class SolarisEngine {
       bp.mesh.position.y = bp.baseY + (wh - WATER_Y);
       bp.mesh.rotation.z = (whFwd - wh) * 0.14;
       bp.mesh.rotation.x = (whSide - wh) * 0.14;
+    }
+    // Gentle coastal wind sway on GLB palms, oaks, bushes & pines (stronger in rain/storm!)
+    const windAmp = 0.018 + stormFactor * 0.042;
+    for (const sf of this.world.swayFoliage) {
+      sf.mesh.rotation.z = sf.baseRotZ + Math.sin(this.elapsed * 1.15 + sf.phase) * windAmp;
+      sf.mesh.rotation.x = sf.baseRotX + Math.cos(this.elapsed * 0.85 + sf.phase * 1.2) * (windAmp * 0.6);
     }
     // Fade pooled water ripples & sand footprints
     for (const r of this.ripples) {
@@ -2242,9 +2383,10 @@ export class SolarisEngine {
     moveX = Math.max(-1, Math.min(1, moveX));
     moveY = Math.max(-1, Math.min(1, moveY));
 
-    const sprinting = Boolean(this.keys['ShiftLeft'] || this.keys['ShiftRight'] || this.mobileInput.sprint);
+    const sprinting = Boolean(this.keys['ShiftLeft'] || this.keys['ShiftRight'] || this.mobileInput.sprint || gpSprint);
     const climbOrHandbrake = Boolean(this.keys['Space'] || this.mobileInput.jump);
     const descendOrCrouch = Boolean(this.keys['KeyC'] || this.mobileInput.crouch);
+    this.isAiming = this.activeVehicle ? false : Boolean(this.isAiming || this.mobileInput.aim || gpAim);
 
     let speedNorm = 0;
     let isMovingOnFoot = false;
@@ -2269,10 +2411,10 @@ export class SolarisEngine {
       }
     }
 
-    // Automatic weapon fire while holding F or mobile FIRE button
-    if (!this.activeVehicle && (this.keys['KeyF'] || this.mobileInput.fire)) {
+    // Automatic weapon fire while holding F, mobile FIRE button, or DualShock 4 R2
+    if (!this.activeVehicle && !this.gpWeaponWheelActive && (this.keys['KeyF'] || this.mobileInput.fire || gpFire)) {
       const spec = WEAPONS[this.weaponId];
-      if (spec.automatic || this.justPressed['KeyF'] || this.mobileInput.fire) {
+      if (spec.automatic || this.justPressed['KeyF'] || this.mobileInput.fire || gpFire) {
         this.triggerFire();
       }
     }
@@ -2424,7 +2566,8 @@ export class SolarisEngine {
       this.stamina = Math.min(100, this.stamina + dt * 16);
     }
 
-    if (moveMag > 0.08) {
+    let actualDist = 0;
+    if (moveMag > 0.08 && !this.isResting) {
       // Camera-relative movement direction
       const fwdX = -Math.sin(this.camYaw);
       const fwdZ = -Math.cos(this.camYaw);
@@ -2436,19 +2579,24 @@ export class SolarisEngine {
       const nx = (dirX / norm) * moveMag;
       const nz = (dirZ / norm) * moveMag;
 
+      const prevX = this.px;
+      const prevZ = this.pz;
       const candX = Math.max(-WORLD_HALF + 20, Math.min(WORLD_HALF - 20, this.px + nx * speed * dt));
       const candZ = Math.max(-WORLD_HALF + 20, Math.min(WORLD_HALF - 20, this.pz + nz * speed * dt));
-      const resolved = this.resolveBoxCollisions(candX, candZ, 0.55);
+      const resolved = this.resolveBoxCollisions(candX, candZ, 0.56, this.py + 1.0);
       this.px = resolved.x;
       this.pz = resolved.z;
+      actualDist = Math.hypot(this.px - prevX, this.pz - prevZ);
 
-      const targetYaw = Math.atan2(nx, nz);
-      this.pYaw = lerpAngle(this.pYaw, targetYaw, 1 - Math.exp(-12 * dt));
-      this.walkPhase += dt * (sprinting ? 14 : 9.5) * moveMag;
+      const targetYaw = this.isAiming ? this.camYaw + Math.PI : Math.atan2(nx, nz);
+      this.pYaw = lerpAngle(this.pYaw, targetYaw, 1 - Math.exp(-14 * dt));
+      // Sync stride phase DIRECTLY to ground displacement (eliminates foot sliding!)
+      const strideLen = this.isSwimming ? 1.85 : sprinting ? 1.25 : 0.92;
+      this.walkPhase += (actualDist / strideLen) * Math.PI * 1.45;
 
       // Surface footprints on beach sand/bayou mud & ripples while swimming
       this.fpTimer -= dt;
-      if (!this.isSwimming && (surface === 'sand' || surface === 'mud') && this.fpTimer <= 0) {
+      if (!this.isSwimming && (surface === 'sand' || surface === 'mud') && actualDist > 0.01 && this.fpTimer <= 0) {
         this.fpTimer = sprinting ? 0.24 : 0.36;
         this.placeFootprint(this.px, groundY, this.pz, this.pYaw);
       }
@@ -2461,6 +2609,7 @@ export class SolarisEngine {
     }
 
     // Coyote time & jump buffer
+    this.prevOnGround = this.onGround;
     if (this.onGround) this.coyoteTimer = 0.12;
     else this.coyoteTimer = Math.max(0, this.coyoteTimer - dt);
     if (this.jumpBufferTimer > 0) this.jumpBufferTimer = Math.max(0, this.jumpBufferTimer - dt);
@@ -2479,6 +2628,9 @@ export class SolarisEngine {
     this.pVy -= (this.isSwimming ? 10 : 22) * dt;
     this.py += this.pVy * dt;
     if (this.py <= floorY) {
+      if (!this.prevOnGround && this.pVy < -3.5) {
+        this.landingCompress = Math.min(0.24, Math.abs(this.pVy) * 0.02);
+      }
       this.py = floorY;
       this.pVy = 0;
       this.onGround = true;
@@ -2487,49 +2639,73 @@ export class SolarisEngine {
       this.pVy = 0;
       this.onGround = true;
     }
+    this.landingCompress = THREE.MathUtils.damp(this.landingCompress, 0, 12, dt);
 
-    // Articulated character animation (breathing, sprint lean, jump tuck, swim roll)
+    // Turning bank lean based on angular velocity
+    let yawDelta = this.pYaw - this.prevPYaw;
+    while (yawDelta > Math.PI) yawDelta -= Math.PI * 2;
+    while (yawDelta < -Math.PI) yawDelta += Math.PI * 2;
+    this.prevPYaw = this.pYaw;
+    const targetBank = THREE.MathUtils.clamp(yawDelta * 2.2, -0.18, 0.18) * (actualDist > 0.005 ? 1 : 0);
+    this.turnLean = THREE.MathUtils.damp(this.turnLean, targetBank, 9, dt);
+
+    // Articulated character animation (zero-slide walk, run, sprint, bank, jump tuck, land squash, swim, rest, ADS)
     const rig = this.playerRig;
     rig.group.position.set(this.px, this.py, this.pz);
     rig.group.rotation.y = this.pYaw;
 
-    const breath = moveMag <= 0.08 ? Math.sin(this.elapsed * 2.4) * 0.014 : 0;
+    const movingVel = actualDist / Math.max(0.001, dt);
+    const isMoving = movingVel > 0.35;
+    const breath = !isMoving ? Math.sin(this.elapsed * 2.4) * 0.015 : 0;
     const isAirborne = !this.onGround && !this.isSwimming;
-    const swing = moveMag > 0.08 ? Math.sin(this.walkPhase) * (sprinting ? 0.92 : 0.6) : 0;
+    const swingAmp = Math.min(1, movingVel / (sprinting ? 9.5 : 5.8)) * (sprinting ? 0.94 : 0.62);
+    const swing = isMoving ? Math.sin(this.walkPhase) * swingAmp : 0;
 
     if (isAirborne) {
-      // Dynamic mid-air jump tuck
       rig.leftLeg.rotation.x = THREE.MathUtils.damp(rig.leftLeg.rotation.x, -0.58, 12, dt);
-      rig.rightLeg.rotation.x = THREE.MathUtils.damp(rig.rightLeg.rotation.x, 0.36, 12, dt);
+      rig.rightLeg.rotation.x = THREE.MathUtils.damp(rig.rightLeg.rotation.x, 0.38, 12, dt);
       rig.leftArm.rotation.x = THREE.MathUtils.damp(rig.leftArm.rotation.x, -0.95, 12, dt);
-      rig.rightArm.rotation.x = THREE.MathUtils.damp(rig.rightArm.rotation.x, -0.95, 12, dt);
+      rig.rightArm.rotation.x = THREE.MathUtils.damp(rig.rightArm.rotation.x, this.weaponId !== 'unarmed' ? -1.35 : -0.95, 12, dt);
+    } else if (this.isResting) {
+      rig.leftLeg.rotation.x = THREE.MathUtils.damp(rig.leftLeg.rotation.x, -0.9, 8, dt);
+      rig.rightLeg.rotation.x = THREE.MathUtils.damp(rig.rightLeg.rotation.x, -0.9, 8, dt);
+      rig.leftArm.rotation.x = THREE.MathUtils.damp(rig.leftArm.rotation.x, -0.35, 8, dt);
+      rig.rightArm.rotation.x = THREE.MathUtils.damp(rig.rightArm.rotation.x, -0.35, 8, dt);
     } else {
-      rig.leftLeg.rotation.x = this.isSwimming ? swing * 0.55 : swing;
-      rig.rightLeg.rotation.x = this.isSwimming ? -swing * 0.55 : -swing;
-      rig.leftArm.rotation.x = this.isSwimming ? -1.4 + swing * 0.72 : -swing * 0.85;
-      rig.rightArm.rotation.x = this.isSwimming ? -1.4 - swing * 0.72 : (this.weaponId !== 'unarmed' ? -1.35 - this.recoilKick : swing * 0.85);
+      const targetLL = this.isSwimming ? swing * 0.55 : swing;
+      const targetRL = this.isSwimming ? -swing * 0.55 : -swing;
+      const targetLA = this.isSwimming ? -1.4 + swing * 0.72 : (this.isAiming && this.weaponId !== 'unarmed' ? -1.15 : -swing * 0.85);
+      const targetRA = this.isSwimming ? -1.4 - swing * 0.72 : (this.weaponId !== 'unarmed' ? -1.38 - this.recoilKick : swing * 0.85);
+      rig.leftLeg.rotation.x = THREE.MathUtils.damp(rig.leftLeg.rotation.x, targetLL, 15, dt);
+      rig.rightLeg.rotation.x = THREE.MathUtils.damp(rig.rightLeg.rotation.x, targetRL, 15, dt);
+      rig.leftArm.rotation.x = THREE.MathUtils.damp(rig.leftArm.rotation.x, targetLA, 15, dt);
+      rig.rightArm.rotation.x = THREE.MathUtils.damp(rig.rightArm.rotation.x, targetRA, 18, dt);
     }
 
+    // Slope pitch adjustment
+    const gFwd = surfaceHeightAt(this.px + Math.sin(this.pYaw) * 0.7, this.pz + Math.cos(this.pYaw) * 0.7);
+    const slopePitch = !this.isSwimming && this.onGround ? THREE.MathUtils.clamp((gFwd - groundY) * 0.25, -0.22, 0.22) : 0;
     const targetLean = this.isSwimming
       ? 0.42
       : this.isCrouching
         ? 0.3
-        : moveMag > 0.08
-          ? (sprinting ? 0.19 : 0.07)
-          : 0;
+        : isMoving
+          ? (sprinting ? 0.2 : 0.08) + slopePitch
+          : slopePitch;
     rig.torso.rotation.x = THREE.MathUtils.damp(rig.torso.rotation.x, targetLean, 9, dt);
-    const targetRoll = this.isSwimming && moveMag > 0.08 ? Math.sin(this.walkPhase) * 0.14 : 0;
-    rig.group.rotation.z = THREE.MathUtils.damp(rig.group.rotation.z, targetRoll, 8, dt);
+    const targetRoll = this.isSwimming && isMoving ? Math.sin(this.walkPhase) * 0.14 : this.turnLean;
+    rig.group.rotation.z = THREE.MathUtils.damp(rig.group.rotation.z, targetRoll, 9, dt);
 
-    const bob = Math.abs(swing) * 0.045;
-    rig.torso.position.y = (this.isCrouching ? 0.96 : 1.18) + bob + breath;
-    rig.head.position.y = (this.isCrouching ? 1.44 : 1.66) + bob + breath * 1.15;
-    rig.head.rotation.y = moveMag <= 0.08 ? Math.sin(this.elapsed * 0.85) * 0.14 : THREE.MathUtils.damp(rig.head.rotation.y, 0, 8, dt);
+    const bob = isMoving ? Math.abs(swing) * 0.048 : 0;
+    const crouchOff = this.isCrouching || this.isResting ? 0.24 : 0;
+    rig.torso.position.y = 1.18 - crouchOff - this.landingCompress + bob + breath;
+    rig.head.position.y = 1.66 - crouchOff - this.landingCompress + bob + breath * 1.15;
+    rig.head.rotation.y = !isMoving ? Math.sin(this.elapsed * 0.85) * 0.14 : THREE.MathUtils.damp(rig.head.rotation.y, 0, 8, dt);
     rig.hairGroup.position.y = rig.head.position.y;
     rig.hairGroup.rotation.y = rig.head.rotation.y;
     rig.glassesGroup.position.y = rig.head.position.y + 0.03;
 
-    return moveMag > 0.08;
+    return isMoving;
   }
 
   private updatePlayerVehicle(
@@ -2630,17 +2806,34 @@ export class SolarisEngine {
         this.spawnWaterRipple(v.x - Math.sin(v.yaw) * 2.8, v.z - Math.cos(v.yaw) * 2.8, 4.6);
       }
     } else {
-      // Land vehicle collision vs buildings
-      const resolved = this.resolveBoxCollisions(candX, candZ, spec.width * 0.7);
-      if (resolved.hit) {
-        const impact = Math.abs(v.speed) / spec.maxSpeed;
-        v.speed *= -0.32;
-        if (impact > 0.18) {
-          this.onVehicleCrash(v, impact);
+      // Sub-stepped land vehicle collision vs buildings (zero high-speed tunneling!)
+      const stepDist = Math.hypot(candX - v.x, candZ - v.z);
+      const subSteps = Math.max(1, Math.min(4, Math.ceil(stepDist / 0.85)));
+      let rx = v.x;
+      let rz = v.z;
+      let anyHit = false;
+      const sx = (candX - v.x) / subSteps;
+      const sz = (candZ - v.z) / subSteps;
+      for (let i = 0; i < subSteps; i++) {
+        const res = this.resolveBoxCollisions(rx + sx, rz + sz, spec.width * 0.72, v.y + 0.9);
+        rx = res.x;
+        rz = res.z;
+        if (res.hit) {
+          anyHit = true;
+          break;
         }
       }
-      v.x = resolved.x;
-      v.z = resolved.z;
+      if (anyHit) {
+        const impact = Math.abs(v.speed) / spec.maxSpeed;
+        const impactDirX = rx - candX;
+        const impactDirZ = rz - candZ;
+        v.speed *= -0.3;
+        if (impact > 0.16) {
+          this.onVehicleCrash(v, impact, impactDirX, impactDirZ);
+        }
+      }
+      v.x = rx;
+      v.z = rz;
       const targetY = surfaceHeightAt(v.x, v.z);
       if (targetY < WATER_Y - 0.6) {
         v.speed *= 0.85; // slow dramatically in water
@@ -2745,8 +2938,8 @@ export class SolarisEngine {
         other.x += nx * push;
         other.z += nz * push;
         const relImpact = Math.abs(v.speed) / 28;
-        if (relImpact > 0.22) {
-          this.onVehicleCrash(v, Math.min(1, relImpact));
+        if (relImpact > 0.2) {
+          this.onVehicleCrash(v, Math.min(1, relImpact), -nx, -nz);
           v.speed *= 0.65;
           if (other.isPolice) this.raiseWanted(1);
         }
@@ -2788,12 +2981,39 @@ export class SolarisEngine {
     this.pYaw = v.yaw;
   }
 
-  private onVehicleCrash(v: VehicleEntity, impact: number): void {
+  private onVehicleCrash(v: VehicleEntity, impact: number, worldHitX = 0, worldHitZ = 0): void {
     this.audio.playImpact(impact);
-    this.emitParticles(v.x, v.y + 0.8, v.z, 'spark', 8);
+    this.emitParticles(v.x, v.y + 0.85, v.z, 'spark', Math.min(12, Math.round(5 + impact * 8)));
     this.cameraShake = Math.min(0.85, this.cameraShake + impact * 0.5);
     v.deformation = Math.min(1, v.deformation + impact * 0.22);
     v.health = Math.max(0, v.health - impact * 18);
+
+    // Localized panel/zone crash deformation in the vehicle's own local frame!
+    if (!v.damageZones) {
+      v.damageZones = { front: 0, rear: 0, left: 0, right: 0, windows: 0 };
+    }
+    const z = v.damageZones;
+    if (Math.hypot(worldHitX, worldHitZ) > 0.001) {
+      const sinY = Math.sin(v.yaw);
+      const cosY = Math.cos(v.yaw);
+      const localFwd = worldHitX * sinY + worldHitZ * cosY;
+      const localSide = worldHitX * cosY - worldHitZ * sinY;
+      if (Math.abs(localFwd) >= Math.abs(localSide)) {
+        if (localFwd >= 0) z.rear = Math.min(1, z.rear + impact * 0.42);
+        else z.front = Math.min(1, z.front + impact * 0.46);
+      } else {
+        if (localSide >= 0) z.left = Math.min(1, z.left + impact * 0.4);
+        else z.right = Math.min(1, z.right + impact * 0.4);
+      }
+    } else if (v.speed >= 0) {
+      z.front = Math.min(1, z.front + impact * 0.42);
+    } else {
+      z.rear = Math.min(1, z.rear + impact * 0.38);
+    }
+    if (impact > 0.35) {
+      z.windows = Math.min(1, z.windows + impact * 0.34);
+    }
+
     if (impact > 0.48) {
       this.hitstopTimer = 0.036; // tactile 36ms impact hitstop
     }
@@ -2805,18 +3025,35 @@ export class SolarisEngine {
   private syncVehicleTransform(v: VehicleEntity): void {
     v.rig.group.position.set(v.x, v.y, v.z);
     v.rig.group.rotation.y = v.yaw;
-    v.rig.bodyGroup.rotation.x = v.pitch;
-    v.rig.bodyGroup.rotation.z = v.roll;
-    // Subtle engine vibration & suspension bounce for player vehicle
+
+    const dz = v.damageZones;
+    const frontSag = dz ? dz.front * 0.09 : 0;
+    const rearSag = dz ? dz.rear * 0.075 : 0;
+    const sideTwist = dz ? (dz.right - dz.left) * 0.095 : 0;
+
+    v.rig.bodyGroup.rotation.x = v.pitch + frontSag - rearSag;
+    v.rig.bodyGroup.rotation.z = v.roll + sideTwist;
+    // Suspension sag + subtle engine vibration for active player vehicle
+    const damageSag = dz ? (dz.front + dz.rear + dz.left + dz.right) * 0.03 : 0;
     if (v === this.activeVehicle && !VEHICLE_SPECS[v.kind].isAir) {
       const vib = Math.sin(this.elapsed * 42) * 0.007 * (Math.abs(v.speed) < 2 ? 1 : 0.45);
-      v.rig.bodyGroup.position.y = vib;
+      v.rig.bodyGroup.position.y = vib - damageSag;
     } else {
-      v.rig.bodyGroup.position.y = 0;
+      v.rig.bodyGroup.position.y = -damageSag;
     }
-    // Soft-body visual squash/skew on heavy impact
-    if (v.deformation > 0.05) {
-      v.rig.bodyGroup.scale.set(1 + v.deformation * 0.06, 1 - v.deformation * 0.06, 1 - v.deformation * 0.09);
+
+    // Localized panel compression & wheel alignment camber offset (lightweight on iPhone XR!)
+    if (dz && (dz.front > 0.04 || dz.rear > 0.04 || dz.left > 0.04 || dz.right > 0.04)) {
+      const lenSquash = (dz.front + dz.rear) * 0.065;
+      const widSquash = (dz.left + dz.right) * 0.055;
+      v.rig.bodyGroup.scale.set(1 - widSquash, 1 - v.deformation * 0.04, 1 - lenSquash);
+      // Slight wheel camber tilt on heavily crashed corners
+      if (v.rig.frontWheelPivots.length >= 2) {
+        v.rig.frontWheelPivots[0].rotation.z = dz.left * 0.24;
+        v.rig.frontWheelPivots[1].rotation.z = -dz.right * 0.24;
+      }
+    } else if (v.deformation > 0.05) {
+      v.rig.bodyGroup.scale.set(1 + v.deformation * 0.04, 1 - v.deformation * 0.04, 1 - v.deformation * 0.06);
     } else {
       v.rig.bodyGroup.scale.set(1, 1, 1);
     }
@@ -2873,15 +3110,33 @@ export class SolarisEngine {
   }
 
   private updatePoliceAI(dt: number): void {
+    // Handle brief dramatic arrest cutscene before transitioning to Busted screen
+    if (this.arrestCutsceneTimer > 0) {
+      this.arrestCutsceneTimer -= dt;
+      this.arrestWarning = 'DETAINED — SC-PD TAKING CUSTODY';
+      this.cameraShake = Math.max(this.cameraShake, 0.08);
+      if (this.arrestCutsceneTimer <= 0) {
+        this.mode = 'busted';
+        this.arrestWarning = null;
+        this.bustProgress = 0;
+        this.audio.playChime('wanted');
+        this.emitHud();
+      }
+      return;
+    }
+
     const flash = Math.floor(this.elapsed * 9) % 2 === 0;
     let seenByAny = false;
     let nearestCop: VehicleEntity | null = null;
     let nearestCopDist = Infinity;
+    let closeUnitCount = 0;
+    let copIdx = 0;
 
     for (const v of this.vehicles) {
       if (!v.isPolice || v === this.activeVehicle) continue;
 
       if (this.wantedLevel > 0) {
+        copIdx++;
         // Flash red/blue lightbar emissives
         if (v.rig.policeRedLight && v.rig.policeBlueLight) {
           v.rig.policeRedLight.color.set(flash ? '#ff2424' : '#3b0707');
@@ -2895,29 +3150,37 @@ export class SolarisEngine {
           nearestCopDist = dist;
           nearestCop = v;
         }
-        if (dist < 68) seenByAny = true;
+        if (dist < 72) {
+          seenByAny = true;
+          this.lastSeenPos.x = this.px;
+          this.lastSeenPos.z = this.pz;
+        }
+        if (dist < 9.5) closeUnitCount++;
 
-        // Pursue player
-        if (dist < 190) {
-          const targetYaw = Math.atan2(dx, dz);
-          v.yaw = lerpAngle(v.yaw, targetYaw, 1 - Math.exp(-3.2 * dt));
-          const chaseSpeed = 14 + this.wantedLevel * 3.8;
-          v.speed = THREE.MathUtils.damp(v.speed, chaseSpeed, 2.5, dt);
+        // Intercept / flanking coordination target (so cruisers surround cleanly instead of stacking!)
+        const flankAngle = this.pYaw + (copIdx % 2 === 0 ? 1.15 : -1.15);
+        const targetX = seenByAny
+          ? this.px + (dist > 14 ? Math.sin(flankAngle) * 6 : 0)
+          : this.lastSeenPos.x + Math.cos(this.elapsed * 0.4 + copIdx) * 14;
+        const targetZ = seenByAny
+          ? this.pz + (dist > 14 ? Math.cos(flankAngle) * 6 : 0)
+          : this.lastSeenPos.z + Math.sin(this.elapsed * 0.4 + copIdx) * 14;
+
+        if (dist < 210) {
+          const tx = targetX - v.x;
+          const tz = targetZ - v.z;
+          const tYaw = Math.atan2(tx, tz);
+          v.yaw = lerpAngle(v.yaw, tYaw, 1 - Math.exp(-3.4 * dt));
+          const chaseSpeed = seenByAny ? 13 + this.wantedLevel * 3.6 : 9.5;
+          const desired = dist < 5.5 ? 0 : chaseSpeed;
+          v.speed = THREE.MathUtils.damp(v.speed, desired, 2.8, dt);
           const nx = v.x + Math.sin(v.yaw) * v.speed * dt;
           const nz = v.z + Math.cos(v.yaw) * v.speed * dt;
-          const resolved = this.resolveBoxCollisions(nx, nz, 1.4);
+          const resolved = this.resolveBoxCollisions(nx, nz, 1.45, v.y + 0.9);
           v.x = resolved.x;
           v.z = resolved.z;
           v.y = surfaceHeightAt(v.x, v.z);
           this.syncVehicleTransform(v);
-
-          // Bust player if pinned slowly at close range
-          if (dist < 4.4 && (!this.activeVehicle || Math.abs(this.activeVehicle.speed) < 3.5)) {
-            this.mode = 'busted';
-            this.audio.playChime('wanted');
-            this.emitHud();
-            return;
-          }
         }
       } else {
         if (v.rig.policeRedLight && v.rig.policeBlueLight) {
@@ -2962,6 +3225,29 @@ export class SolarisEngine {
       }
     }
 
+    // Fair, non-instant Arrest/Detainment Meter (contact alone NEVER triggers instant BUSTED!)
+    const playerSpeed = this.activeVehicle ? Math.abs(this.activeVehicle.speed) : 0;
+    const isPinnedSlow = !this.activeVehicle || playerSpeed < 2.4;
+    if (this.wantedLevel > 0 && closeUnitCount > 0 && isPinnedSlow && nearestCopDist < 7.2) {
+      const fillRate = (0.16 + closeUnitCount * 0.08) * (this.playerRagdollTimer > 0 ? 1.55 : 1.0);
+      this.bustProgress = Math.min(1, this.bustProgress + fillRate * dt);
+      this.policeState = 'arresting';
+      this.arrestWarning = this.activeVehicle
+        ? 'SC-PD Boxing You In — Break Free!'
+        : 'SC-PD Closing In — Sprint or Evade!';
+      if (this.bustProgress >= 1) {
+        this.arrestCutsceneTimer = 1.45;
+        this.showBanner('BUSTED', 'SC-PD Unit Taking Custody', '#ef4444');
+        this.audio.playChime('wanted');
+      }
+    } else {
+      this.bustProgress = Math.max(0, this.bustProgress - dt * 0.42);
+      if (this.bustProgress < 0.05) {
+        this.arrestWarning = null;
+      }
+      this.policeState = this.wantedLevel === 0 ? 'clear' : seenByAny ? 'pursuit' : 'search';
+    }
+
     // Wanted cooldown / evasion mechanic
     this.isInSight = seenByAny;
     if (this.wantedLevel > 0) {
@@ -2973,6 +3259,9 @@ export class SolarisEngine {
           this.wantedLevel = Math.max(0, this.wantedLevel - 1);
           this.wantedHeat = this.wantedLevel > 0 ? 12 : 0;
           if (this.wantedLevel === 0) {
+            this.policeState = 'clear';
+            this.bustProgress = 0;
+            this.arrestWarning = null;
             this.audio.playChime('mission');
             this.showBanner('Wanted Cleared', 'Out of police sight', '#22c55e');
           }
@@ -3027,7 +3316,18 @@ export class SolarisEngine {
       }
 
       if (p.fleeTimer > 0) p.fleeTimer -= dt;
-      const spd = p.fleeTimer > 0 ? p.speed * 2.2 : p.speed;
+      // Smarter NPC avoidance: sidestep/flee approaching fast player vehicle!
+      if (this.activeVehicle && Math.abs(this.activeVehicle.speed) > 4.5) {
+        const dvx = p.x - this.activeVehicle.x;
+        const dvz = p.z - this.activeVehicle.z;
+        const dVeh = Math.hypot(dvx, dvz);
+        if (dVeh < 9.5 && dVeh > 0.2) {
+          p.fleeTimer = Math.max(p.fleeTimer, 1.8);
+          p.x += (dvx / dVeh) * 3.8 * dt;
+          p.z += (dvz / dVeh) * 3.8 * dt;
+        }
+      }
+      const spd = p.fleeTimer > 0 ? p.speed * 2.25 : p.speed;
       if (p.axis === 'z') {
         p.z += p.dir * spd * dt;
         if (p.z > p.maxCoord) p.dir = -1;
@@ -3045,7 +3345,7 @@ export class SolarisEngine {
       p.rig.group.position.set(p.x, p.y, p.z);
       p.rig.group.rotation.set(0, p.yaw, 0);
       if (pedDist < 95) {
-        p.phase += dt * spd * 3.8;
+        p.phase += dt * spd * 3.6;
         const sw = Math.sin(p.phase) * 0.52;
         if (p.skelMixer) {
           p.skelMixer.update(dt * (p.fleeTimer > 0 ? 1.85 : 1.0));
@@ -3289,8 +3589,8 @@ export class SolarisEngine {
   private updateCamera(dt: number, speedNorm: number): void {
     const aiming = !this.activeVehicle && (this.isAiming || this.mobileInput.aim);
 
-    // Interior / Cockpit & First-Person camera mode (toggle with V or Eye icon)
-    if (this.cameraMode === 'cockpit' && !aiming) {
+    // Interior / Cockpit & crisp First-Person ADS aiming mode
+    if (this.cameraMode === 'cockpit') {
       if (this.activeVehicle) {
         const v = this.activeVehicle;
         const eyeY = v.kind === 'helicopter' ? v.y + 1.65 : v.kind === 'boat' ? v.y + 1.6 : v.kind === 'motorcycle' ? v.y + 1.38 : v.y + 1.24;
@@ -3305,16 +3605,25 @@ export class SolarisEngine {
         this.playerRig.group.visible = false;
       } else {
         const eyeY = this.py + (this.isCrouching ? 1.22 : 1.68);
-        this.camera.position.set(this.px, eyeY, this.pz);
-        const lookX = this.px - Math.sin(this.camYaw) * Math.cos(this.camPitch) * 20;
-        const lookY = eyeY - Math.sin(this.camPitch) * 20;
-        const lookZ = this.pz - Math.cos(this.camYaw) * Math.cos(this.camPitch) * 20;
+        const adsFwd = aiming ? 0.28 : 0.08;
+        this.camera.position.set(
+          this.px - Math.sin(this.camYaw) * adsFwd,
+          eyeY,
+          this.pz - Math.cos(this.camYaw) * adsFwd,
+        );
+        const lookX = this.px - Math.sin(this.camYaw) * Math.cos(this.camPitch) * 24;
+        const lookY = eyeY - Math.sin(this.camPitch) * 24;
+        const lookZ = this.pz - Math.cos(this.camYaw) * Math.cos(this.camPitch) * 24;
         this.camera.lookAt(lookX, lookY, lookZ);
         this.playerRig.group.visible = false;
       }
-      const targetFov = this.activeVehicle ? 68 + speedNorm * 12 : 66;
+      const targetFov = this.activeVehicle
+        ? 68 + speedNorm * 12
+        : aiming
+          ? (this.weaponId === 'sniper' ? 28 : 42)
+          : 66;
       if (Math.abs(this.camera.fov - targetFov) > 0.1) {
-        this.camera.fov = THREE.MathUtils.damp(this.camera.fov, targetFov, 7, dt);
+        this.camera.fov = THREE.MathUtils.damp(this.camera.fov, targetFov, aiming ? 12 : 7, dt);
         this.camera.updateProjectionMatrix();
       }
       return;
@@ -3385,11 +3694,12 @@ export class SolarisEngine {
     }
   }
 
-  private resolveBoxCollisions(x: number, z: number, radius: number): { x: number; z: number; hit: boolean } {
+  private resolveBoxCollisions(x: number, z: number, radius: number, actorY?: number): { x: number; z: number; hit: boolean } {
     let rx = x;
     let rz = z;
     let hit = false;
     for (const b of STATIC_COLLIDERS) {
+      if (actorY !== undefined && actorY > b.height + 1.35) continue;
       const cx = Math.max(b.minX, Math.min(rx, b.maxX));
       const cz = Math.max(b.minZ, Math.min(rz, b.maxZ));
       const dx = rx - cx;
@@ -3402,7 +3712,16 @@ export class SolarisEngine {
           rx = cx + (dx / d) * radius;
           rz = cz + (dz / d) * radius;
         } else {
-          rx = b.minX - radius;
+          // Push out toward nearest face instead of teleporting always left
+          const dL = Math.abs(rx - b.minX);
+          const dR = Math.abs(b.maxX - rx);
+          const dT = Math.abs(rz - b.minZ);
+          const dB = Math.abs(b.maxZ - rz);
+          const minFace = Math.min(dL, dR, dT, dB);
+          if (minFace === dL) rx = b.minX - radius;
+          else if (minFace === dR) rx = b.maxX + radius;
+          else if (minFace === dT) rz = b.minZ - radius;
+          else rz = b.maxZ + radius;
         }
       }
     }
@@ -3465,6 +3784,9 @@ export class SolarisEngine {
       wantedLevel: this.wantedLevel,
       wantedCooldown: Math.max(0, Math.min(1, 1 - this.wantedHeat / 18)),
       isInSight: this.isInSight,
+      policeState: this.policeState,
+      bustProgress: Math.round(this.bustProgress * 100) / 100,
+      arrestWarning: this.arrestWarning,
       district: getDistrictAt(this.px, this.pz),
       timeOfDay: this.timeOfDay,
       weather: this.weather,
@@ -3472,6 +3794,9 @@ export class SolarisEngine {
       vehicleName: this.activeVehicle ? VEHICLE_SPECS[this.activeVehicle.kind].name : '',
       vehicleKind: this.activeVehicle?.kind ?? null,
       vehicleHealth: this.activeVehicle ? Math.round((this.activeVehicle.health / this.activeVehicle.maxHealth) * 100) : 100,
+      vehicleDamageZones: this.activeVehicle?.damageZones
+        ? { ...this.activeVehicle.damageZones }
+        : { front: 0, rear: 0, left: 0, right: 0, windows: 0 },
       speedKmh,
       gear,
       altitude: Math.max(0, Math.round(this.py - surfaceHeightAt(this.px, this.pz))),
@@ -3480,6 +3805,7 @@ export class SolarisEngine {
       radioStation: this.settings.radioStation,
       isSwimming: this.isSwimming,
       isCrouching: this.isCrouching,
+      isResting: this.isResting,
       interactPrompt: this.findInteractPrompt(),
       activeZone,
       activeMission: this.activeMission,
@@ -3497,9 +3823,13 @@ export class SolarisEngine {
       characterStyles: this.characterStyles,
       vehicleStyle: this.vehicleStyle,
       ownedVehicles: [...this.ownedVehicles],
+      unlockedHomes: [...this.unlockedHomes],
       settings: { ...this.settings },
       hasController: this.hasController,
+      controllerName: this.controllerName,
+      controllerRightStick: { ...this.controllerRightStick },
       saveToast: this.saveToast,
+      travelLabel: this.travelLabel,
       weaponId: this.weaponId,
       ammo: this.weaponStats[this.weaponId].mag,
       reserveAmmo: this.weaponStats[this.weaponId].reserve,

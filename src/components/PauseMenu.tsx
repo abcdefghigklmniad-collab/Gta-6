@@ -3,8 +3,11 @@ import {
   CarFront,
   Check,
   CloudSun,
+  Gamepad2,
+  Home,
   Map as MapIcon,
   Play,
+  RotateCcw,
   Save,
   Settings2,
   Sparkles,
@@ -13,6 +16,8 @@ import {
 } from 'lucide-react';
 import {
   CharacterStyle,
+  ControllerBindings,
+  DEFAULT_CONTROLLER_BINDINGS,
   GameSettings,
   GraphicsPreset,
   HudSnapshot,
@@ -26,7 +31,17 @@ import {
   WeatherType,
 } from '../game/types';
 import { MISSIONS } from '../game/missions';
-import { BRIDGE_X_END, BRIDGE_X_START, BRIDGE_Z, DISTRICTS, INTERACTIVE_ZONES, ROAD_SEGMENTS } from '../game/worldData';
+import {
+  BRIDGE_X_END,
+  BRIDGE_X_START,
+  BRIDGE_Z,
+  DISTRICTS,
+  FAST_TELEPORT_LOCATIONS,
+  HOUSE_POS,
+  INTERACTIVE_ZONES,
+  MAYA_HOME_POS,
+  ROAD_SEGMENTS,
+} from '../game/worldData';
 
 interface PauseMenuProps {
   hud: HudSnapshot;
@@ -51,6 +66,45 @@ const PAINT_SWATCHES = ['#f97316', '#ef4444', '#0284c7', '#14b8a6', '#eab308', '
 const WHEEL_SWATCHES = ['#d1d5db', '#fbbf24', '#1f2937', '#f97316'];
 const HAIR_COLORS = ['#1f1612', '#4a3525', '#a16207', '#dc2626', '#e2e8f0'];
 
+const BIND_ACTIONS: { key: keyof ControllerBindings; label: string }[] = [
+  { key: 'jump', label: 'Jump' },
+  { key: 'crouch', label: 'Crouch' },
+  { key: 'interact', label: 'Interact / Use' },
+  { key: 'enterExit', label: 'Enter / Exit Vehicle' },
+  { key: 'weaponWheel', label: 'Weapon Wheel' },
+  { key: 'sprint', label: 'Sprint' },
+  { key: 'aim', label: 'Aim (ADS)' },
+  { key: 'fire', label: 'Fire / Gas' },
+  { key: 'reload', label: 'Reload' },
+  { key: 'camera', label: 'Camera View' },
+  { key: 'pause', label: 'Pause Menu' },
+];
+
+const DS4_BUTTON_LABELS: Record<number, string> = {
+  0: 'Cross (×)',
+  1: 'Circle (○)',
+  2: 'Square (□)',
+  3: 'Triangle (△)',
+  4: 'L1',
+  5: 'R1',
+  6: 'L2',
+  7: 'R2',
+  8: 'Share',
+  9: 'Options',
+  10: 'L3',
+  11: 'R3',
+  12: 'D-Up',
+  13: 'D-Down',
+  14: 'D-Left',
+  15: 'D-Right',
+  16: 'PS',
+  17: 'Touchpad',
+};
+
+function buttonLabel(idx: number): string {
+  return DS4_BUTTON_LABELS[idx] ?? `Btn ${idx}`;
+}
+
 export function PauseMenu({
   hud,
   saves,
@@ -68,7 +122,35 @@ export function PauseMenu({
   onSetTimeWeather,
 }: PauseMenuProps) {
   const [tab, setTab] = useState<TabId>('map');
+  const [rebinding, setRebinding] = useState<keyof ControllerBindings | null>(null);
   const mapRef = useRef<HTMLCanvasElement | null>(null);
+
+  // Live Gamepad button capture when remapping an action
+  useEffect(() => {
+    if (!rebinding) return;
+    let raf = 0;
+    const poll = () => {
+      const pads = navigator.getGamepads ? navigator.getGamepads() : [];
+      const pad = Array.from(pads).find((p) => Boolean(p));
+      if (pad) {
+        for (let i = 0; i < pad.buttons.length; i++) {
+          if (pad.buttons[i]?.pressed) {
+            onUpdateSettings({
+              controllerBindings: {
+                ...hud.settings.controllerBindings,
+                [rebinding]: i,
+              },
+            });
+            setRebinding(null);
+            return;
+          }
+        }
+      }
+      raf = requestAnimationFrame(poll);
+    };
+    raf = requestAnimationFrame(poll);
+    return () => cancelAnimationFrame(raf);
+  }, [rebinding, hud.settings.controllerBindings, onUpdateSettings]);
 
   // Draw interactive full state map when on Map tab
   useEffect(() => {
@@ -161,8 +243,37 @@ export function PauseMenu({
       const [zx, zy] = toPx(z.x, z.z);
       ctx.fillStyle = z.color;
       ctx.beginPath();
-      ctx.arc(zx, zy, 4, 0, Math.PI * 2);
+      ctx.arc(zx, zy, 3.6, 0, Math.PI * 2);
       ctx.fill();
+    }
+
+    // Prominent character home markers (Lucas's Home & Maya's Home)
+    const homes = [
+      { label: "Lucas's Home", x: HOUSE_POS.x, z: HOUSE_POS.z, color: '#f59e0b' },
+      { label: "Maya's Home", x: MAYA_HOME_POS.x, z: MAYA_HOME_POS.z, color: '#14b8a6' },
+    ];
+    for (const home of homes) {
+      const [hx, hy] = toPx(home.x, home.z);
+      ctx.fillStyle = home.color;
+      ctx.strokeStyle = '#0b1117';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.moveTo(hx, hy - 7);
+      ctx.lineTo(hx + 6.5, hy - 1);
+      ctx.lineTo(hx + 6.5, hy + 6);
+      ctx.lineTo(hx - 6.5, hy + 6);
+      ctx.lineTo(hx - 6.5, hy - 1);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+
+      ctx.font = '700 10px Plus Jakarta Sans, sans-serif';
+      ctx.textAlign = 'center';
+      ctx.lineWidth = 3;
+      ctx.strokeStyle = 'rgba(7, 11, 17, 0.92)';
+      ctx.strokeText(home.label, hx, hy - 10);
+      ctx.fillStyle = '#fef3c7';
+      ctx.fillText(home.label, hx, hy - 10);
     }
 
     // Active Mission Beacon
@@ -281,19 +392,34 @@ export function PauseMenu({
               <div className="rounded-lg overflow-hidden border border-white/10 bg-[#0c4a6e]">
                 <canvas ref={mapRef} width={560} height={420} className="w-full h-auto block" />
               </div>
-              <div className="flex flex-col gap-2">
-                <div className="text-xs font-semibold text-[#fde68a] mb-1">Fast Travel</div>
-                {DISTRICTS.map((d) => (
-                  <button
-                    key={d.id}
-                    type="button"
-                    onClick={() => onFastTravel(d.x, d.z, d.name)}
-                    className="px-3 py-2 rounded-md bg-[#131b26] hover:border-[#f59e0b] border border-white/10 text-left text-xs text-[#f6f3ee] flex items-center justify-between"
-                  >
-                    <span>{d.name}</span>
-                    <span className="w-2 h-2 rounded-full" style={{ background: d.color }} />
-                  </button>
-                ))}
+              <div className="flex flex-col gap-1.5 max-h-[420px] overflow-y-auto pr-1">
+                <div className="text-xs font-semibold text-[#fde68a] mb-0.5 flex items-center gap-1.5">
+                  <Home className="w-3.5 h-3.5" />
+                  Homes &amp; Fast Travel
+                </div>
+                {FAST_TELEPORT_LOCATIONS.map((spot) => {
+                  const isHome = spot.id === 'lucas_home' || spot.id === 'maya_home';
+                  return (
+                    <button
+                      key={spot.id}
+                      type="button"
+                      onClick={() => onFastTravel(spot.x, spot.z, spot.label)}
+                      className={`px-3 py-2 rounded-md border text-left text-xs text-[#f6f3ee] flex items-center justify-between gap-2 transition-colors ${
+                        isHome
+                          ? 'bg-[#1a2230] border-[#f59e0b]/45 hover:border-[#f59e0b]'
+                          : 'bg-[#131b26] border-white/10 hover:border-[#f59e0b]'
+                      }`}
+                    >
+                      <div className="min-w-0">
+                        <div className="font-semibold truncate">{spot.label}</div>
+                        {isHome && (
+                          <div className="text-[10px] text-[#9fb0c2] truncate">{spot.subtitle}</div>
+                        )}
+                      </div>
+                      <span className="w-2 h-2 rounded-full shrink-0" style={{ background: spot.color }} />
+                    </button>
+                  );
+                })}
               </div>
             </div>
           )}
@@ -686,6 +812,113 @@ export function PauseMenu({
                     ))}
                   </div>
                 </div>
+              </div>
+
+              {/* DualShock 4 / Gamepad Controller Settings */}
+              <div className="md:col-span-2 pt-5 border-t border-white/10 space-y-4">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <h3 className="text-sm font-bold text-[#f6f3ee] flex items-center gap-2">
+                    <Gamepad2 className="w-4 h-4 text-[#f59e0b]" />
+                    DualShock 4 / Gamepad Controller
+                  </h3>
+                  <div className="flex items-center gap-2">
+                    <span
+                      className={`text-[11px] font-semibold px-2.5 py-1 rounded ${
+                        hud.hasController
+                          ? 'bg-[#14532d] text-[#86efac]'
+                          : 'bg-white/10 text-[#9fb0c2]'
+                      }`}
+                    >
+                      {hud.hasController
+                        ? hud.controllerName
+                          ? hud.controllerName.slice(0, 34)
+                          : 'Controller Connected'
+                        : 'No Controller Detected'}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setRebinding(null);
+                        onUpdateSettings({
+                          controllerBindings: { ...DEFAULT_CONTROLLER_BINDINGS },
+                        });
+                      }}
+                      className="px-2.5 py-1 rounded bg-white/10 hover:bg-white/20 text-[11px] text-[#f6f3ee] flex items-center gap-1"
+                    >
+                      <RotateCcw className="w-3 h-3" />
+                      Reset
+                    </button>
+                  </div>
+                </div>
+
+                <div className="grid sm:grid-cols-3 gap-4">
+                  <div>
+                    <div className="flex justify-between text-xs text-[#9fb0c2] mb-1">
+                      <span>Aim Sensitivity</span>
+                      <span className="font-mono-tabular">{hud.settings.aimSensitivity.toFixed(2)}×</span>
+                    </div>
+                    <input
+                      type="range"
+                      min={0.3}
+                      max={2.0}
+                      step={0.05}
+                      value={hud.settings.aimSensitivity}
+                      onChange={(e) => onUpdateSettings({ aimSensitivity: parseFloat(e.target.value) })}
+                      className="w-full accent-[#f59e0b]"
+                    />
+                  </div>
+                  <div>
+                    <div className="flex justify-between text-xs text-[#9fb0c2] mb-1">
+                      <span>Stick Deadzone</span>
+                      <span className="font-mono-tabular">{hud.settings.controllerDeadzone.toFixed(2)}</span>
+                    </div>
+                    <input
+                      type="range"
+                      min={0.05}
+                      max={0.35}
+                      step={0.01}
+                      value={hud.settings.controllerDeadzone}
+                      onChange={(e) => onUpdateSettings({ controllerDeadzone: parseFloat(e.target.value) })}
+                      className="w-full accent-[#f59e0b]"
+                    />
+                  </div>
+                  <label className="flex items-center justify-between text-xs text-[#e6edf5] sm:pt-4 cursor-pointer">
+                    <span>Invert Y Axis</span>
+                    <input
+                      type="checkbox"
+                      checked={hud.settings.invertY}
+                      onChange={(e) => onUpdateSettings({ invertY: e.target.checked })}
+                      className="accent-[#f59e0b]"
+                    />
+                  </label>
+                </div>
+
+                <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-2">
+                  {BIND_ACTIONS.map(({ key, label }) => {
+                    const active = rebinding === key;
+                    return (
+                      <button
+                        key={key}
+                        type="button"
+                        onClick={() => setRebinding(active ? null : key)}
+                        className={`px-3 py-2 rounded-md border text-left text-xs flex items-center justify-between transition-colors ${
+                          active
+                            ? 'bg-[#f59e0b]/20 border-[#f59e0b] text-[#fde68a]'
+                            : 'bg-[#131b26] border-white/10 hover:border-white/30 text-[#f6f3ee]'
+                        }`}
+                      >
+                        <span>{label}</span>
+                        <span className="font-mono-tabular text-[11px] font-semibold text-[#fde68a]">
+                          {active ? 'Press button…' : buttonLabel(hud.settings.controllerBindings[key])}
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
+
+                <p className="text-[11px] text-[#8fa1b5] leading-relaxed">
+                  Touch controls hide automatically in <strong className="text-[#cbd5e1]">Auto</strong> mode when a controller is detected. Standard Gamepad API mapping is active; physical DualShock 4 Bluetooth pairing on iPhone XR must be tested on device after installing the signed build.
+                </p>
               </div>
             </div>
           )}

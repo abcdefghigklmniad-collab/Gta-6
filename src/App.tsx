@@ -10,6 +10,7 @@ import { TitleScreen } from './components/TitleScreen';
 import { HudOverlay } from './components/HudOverlay';
 import { MobileControls } from './components/MobileControls';
 import { PauseMenu } from './components/PauseMenu';
+import { WeaponWheel } from './components/WeaponWheel';
 
 export default function App() {
   const mountRef = useRef<HTMLDivElement | null>(null);
@@ -17,6 +18,7 @@ export default function App() {
   const [hud, setHud] = useState<HudSnapshot | null>(null);
   const [selectedTitleChar, setSelectedTitleChar] = useState<ProtagonistId>('lucas');
   const [saves, setSaves] = useState<SaveSlotData[]>([]);
+  const [weaponWheelOpen, setWeaponWheelOpen] = useState(false);
 
   const isTouchDevice = useMemo(() => {
     if (typeof window === 'undefined') return false;
@@ -29,6 +31,9 @@ export default function App() {
     const engine = new SolarisEngine(el, (snap) => {
       setHud(snap);
     });
+    engine.setWeaponWheelCallback((open) => {
+      setWeaponWheelOpen(open);
+    });
     engineRef.current = engine;
     setSaves(engine.listSaves());
 
@@ -38,17 +43,46 @@ export default function App() {
     };
   }, []);
 
-  // Refresh save list whenever pause menu opens
+  const setWheelOpen = (open: boolean) => {
+    setWeaponWheelOpen(open);
+    engineRef.current?.setWeaponWheelOpen(open);
+  };
+
+  // Close wheel if leaving gameplay mode
   useEffect(() => {
+    if (hud?.mode !== 'playing' && weaponWheelOpen) {
+      setWheelOpen(false);
+    }
     if (hud?.mode === 'paused' || hud?.mode === 'title') {
       setSaves(engineRef.current?.listSaves() ?? []);
     }
-  }, [hud?.mode]);
+  }, [hud?.mode, weaponWheelOpen]);
+
+  // Tab / Q opens radial Weapon Wheel during gameplay
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (hud?.mode !== 'playing') return;
+      if (e.code === 'Tab' || e.code === 'KeyQ') {
+        e.preventDefault();
+        if (!e.repeat) {
+          setWeaponWheelOpen((prev) => {
+            const next = !prev;
+            engineRef.current?.setWeaponWheelOpen(next);
+            return next;
+          });
+        }
+      } else if (e.code === 'Escape' && weaponWheelOpen) {
+        setWheelOpen(false);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [hud?.mode, weaponWheelOpen]);
 
   const showTouch =
     hud?.mode === 'playing' &&
     (hud.settings.showTouchControls === 'on' ||
-      (hud.settings.showTouchControls === 'auto' && isTouchDevice));
+      (hud.settings.showTouchControls === 'auto' && isTouchDevice && !hud.hasController));
 
   const hasAutoSave = saves.some((s) => s.slotId === 'auto' || s.slotId.startsWith('slot'));
 
@@ -87,9 +121,21 @@ export default function App() {
           onSkipCutscene={() => engineRef.current?.skipCutscene()}
           onInteract={() => engineRef.current?.triggerInteract()}
           onRespawn={() => engineRef.current?.respawnAfterFail()}
-          onSelectWeapon={(id) => engineRef.current?.selectWeapon(id)}
+          onOpenWeaponWheel={() => setWheelOpen(!weaponWheelOpen)}
           onToggleCamera={() => engineRef.current?.toggleCameraMode()}
           onFastTravel={(x, z, label) => engineRef.current?.fastTravel(x, z, label)}
+        />
+      )}
+
+      {hud?.mode === 'playing' && (
+        <WeaponWheel
+          open={weaponWheelOpen}
+          activeWeapon={hud.weaponId}
+          weaponStats={hud.weaponStats}
+          hasController={hud.hasController}
+          controllerRightStick={hud.controllerRightStick}
+          onSelect={(id) => engineRef.current?.selectWeapon(id)}
+          onClose={() => setWheelOpen(false)}
         />
       )}
 
@@ -106,7 +152,7 @@ export default function App() {
           onHorn={() => engineRef.current?.triggerHorn()}
           onLights={() => engineRef.current?.toggleHeadlights()}
           onFire={() => engineRef.current?.triggerFire()}
-          onCycleWeapon={() => engineRef.current?.cycleWeapon(1)}
+          onOpenWeaponWheel={() => setWheelOpen(true)}
           onReload={() => engineRef.current?.reloadWeapon()}
           onToggleAim={() => engineRef.current?.toggleAim()}
         />

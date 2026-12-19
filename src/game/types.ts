@@ -427,6 +427,36 @@ export interface MinimapBlip {
   label?: string;
 }
 
+export type PoliceAlertState = 'clear' | 'patrol' | 'pursuit' | 'search' | 'arresting';
+
+export interface ControllerBindings {
+  jump: number;       // Cross (0)
+  crouch: number;     // Circle (1)
+  interact: number;   // Square (2)
+  enterExit: number;  // Triangle (3)
+  weaponWheel: number;// L1 (4)
+  sprint: number;     // R1 (5)
+  aim: number;        // L2 (6)
+  fire: number;       // R2 (7)
+  camera: number;     // Share/Select (8)
+  pause: number;      // Options/Start (9)
+  reload: number;     // R3 (11) or Square tap
+}
+
+export const DEFAULT_CONTROLLER_BINDINGS: ControllerBindings = {
+  jump: 0,
+  crouch: 1,
+  interact: 2,
+  enterExit: 3,
+  weaponWheel: 4,
+  sprint: 5,
+  aim: 6,
+  fire: 7,
+  camera: 8,
+  pause: 9,
+  reload: 11,
+};
+
 export interface GameSettings {
   graphicsPreset: GraphicsPreset;
   dynamicResolution: boolean;
@@ -436,6 +466,10 @@ export interface GameSettings {
   muted: boolean;
   showTouchControls: 'auto' | 'on' | 'off';
   cameraSensitivity: number;
+  aimSensitivity: number;
+  invertY: boolean;
+  controllerDeadzone: number;
+  controllerBindings: ControllerBindings;
 }
 
 export interface SaveSlotData {
@@ -453,6 +487,7 @@ export interface SaveSlotData {
   characterStyles: Record<ProtagonistId, CharacterStyle>;
   vehicleStyle: VehicleStyle;
   ownedVehicles: VehicleKind[];
+  unlockedHomes?: string[];
   timeOfDay: number;
   weather: WeatherType;
   settings: GameSettings;
@@ -468,6 +503,9 @@ export interface HudSnapshot {
   wantedLevel: number;
   wantedCooldown: number; // 0-1 evading progress
   isInSight: boolean;
+  policeState: PoliceAlertState;
+  bustProgress: number; // 0..1 escalating detainment meter (never instant on contact!)
+  arrestWarning: string | null;
   district: string;
   timeOfDay: number; // 0..24
   weather: WeatherType;
@@ -475,6 +513,7 @@ export interface HudSnapshot {
   vehicleName: string;
   vehicleKind: VehicleKind | null;
   vehicleHealth: number;
+  vehicleDamageZones: { front: number; rear: number; left: number; right: number; windows: number };
   speedKmh: number;
   gear: number;
   altitude: number;
@@ -483,6 +522,7 @@ export interface HudSnapshot {
   radioStation: RadioStationId;
   isSwimming: boolean;
   isCrouching: boolean;
+  isResting: boolean;
   interactPrompt: string | null;
   activeZone: InteractiveZone | null;
   activeMission: MissionDef | null;
@@ -500,9 +540,13 @@ export interface HudSnapshot {
   characterStyles: Record<ProtagonistId, CharacterStyle>;
   vehicleStyle: VehicleStyle;
   ownedVehicles: VehicleKind[];
+  unlockedHomes: string[];
   settings: GameSettings;
   hasController: boolean;
+  controllerName: string;
+  controllerRightStick: { x: number; y: number };
   saveToast: string | null;
+  travelLabel: string | null; // non-null during brief fast-travel loading transition
   weaponId: WeaponId;
   ammo: number;
   reserveAmmo: number;

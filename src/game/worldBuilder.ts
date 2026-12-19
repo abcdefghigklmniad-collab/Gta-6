@@ -6,10 +6,16 @@ import {
   BRIDGE_Z,
   bridgeDeckHeightAt,
   BUILDINGS,
+  GLB_INDUSTRIAL_SPOTS,
+  GLB_SHOP_SPOTS,
+  GLB_TOWER_SPOTS,
+  GLB_VILLA_SPOTS,
   groundHeightAt,
   HOUSE_POS,
   INTERACTIVE_ZONES,
+  MAYA_HOME_POS,
   ROAD_SEGMENTS,
+  SHIPPING_CONTAINERS,
   TRAFFIC_LIGHT_POSITIONS,
   WATER_Y,
   WORLD_HALF,
@@ -64,6 +70,7 @@ export interface WorldHandles {
   rimLight: THREE.DirectionalLight;
   clouds: THREE.Group;
   bobbingProps: { mesh: THREE.Object3D; baseY: number; phase: number; x: number; z: number }[];
+  swayFoliage: { mesh: THREE.Object3D; baseRotZ: number; baseRotX: number; phase: number }[];
 }
 
 export function buildCoastalWorld(
@@ -398,8 +405,12 @@ export function buildCoastalWorld(
   });
 
   BUILDINGS.forEach((b) => {
-    // Skip solid shells for Club Mirage & Palms Diner (built as full walk-in interiors below!)
-    if ((b.x === 66 && b.z === -132) || (b.x === -152 && b.z === -32)) {
+    // Skip solid shells for Club Mirage, Palms Diner & Maya's Marina Villa (built as full walk-in interiors below!)
+    if (
+      (b.x === 66 && b.z === -132) ||
+      (b.x === -152 && b.z === -32) ||
+      (b.x === MAYA_HOME_POS.x && b.z === MAYA_HOME_POS.z)
+    ) {
       return;
     }
 
@@ -676,6 +687,12 @@ export function buildCoastalWorld(
   signBar.position.set(5.55, 4.95, 0);
   casa.add(signBar);
 
+  // Bathroom partition wall (matches STATIC_COLLIDERS exactly, wide doorway south of z=-6!)
+  const bathPart = new THREE.Mesh(new THREE.BoxGeometry(0.7, 4.4, 4.6), stuccoMat);
+  bathPart.position.set(-7.85, 2.5, -8.3);
+  bathPart.castShadow = true;
+  casa.add(bathPart);
+
   // Subtle estate perimeter hedge
   const hedgeMat = new THREE.MeshStandardMaterial({ color: '#1f5e3b', roughness: 0.9 });
   const h1 = new THREE.Mesh(new THREE.BoxGeometry(50, 1.4, 1.4), hedgeMat);
@@ -691,6 +708,82 @@ export function buildCoastalWorld(
     y: casaBaseY + 4,
     z: HOUSE_POS.z,
     radius: 38,
+    kind: 'building',
+    alwaysVisible: true,
+  });
+
+  // 8b2. MAYA'S HOME — Marina Villa (distinct Mediterranean / Art-Deco Bay Terrace Residence!)
+  const mayaVilla = new THREE.Group();
+  const mayaBaseY = Math.max(1.2, groundHeightAt(MAYA_HOME_POS.x, MAYA_HOME_POS.z));
+  mayaVilla.position.set(MAYA_HOME_POS.x, mayaBaseY, MAYA_HOME_POS.z);
+
+  const creamStucco = new THREE.MeshStandardMaterial({ color: '#fdf2e9', roughness: 0.65, metalness: 0.03 });
+  const terracottaMat = new THREE.MeshStandardMaterial({ color: '#c25a3c', roughness: 0.72, metalness: 0.04 });
+  const tealTrimMat = new THREE.MeshStandardMaterial({ color: '#0f766e', roughness: 0.35, metalness: 0.25 });
+  const mayaPad = new THREE.Mesh(new THREE.BoxGeometry(44, 0.28, 38), marbleMat);
+  mayaPad.position.set(-4, 0.14, 0);
+  mayaPad.receiveShadow = true;
+  const mayaFloor = new THREE.Mesh(new THREE.BoxGeometry(24, 0.08, 22), hardwoodMat);
+  mayaFloor.position.set(1.5, 0.3, 0);
+  mayaFloor.receiveShadow = true;
+  mayaVilla.add(mayaPad, mayaFloor);
+
+  // Structural walls (back east + north + south; front west facing Marina Road stays wide open!)
+  const mvBack = new THREE.Mesh(new THREE.BoxGeometry(1.6, 4.6, 24), creamStucco);
+  mvBack.position.set(13.4, 2.55, 0);
+  mvBack.castShadow = true;
+  mvBack.receiveShadow = true;
+  const mvNorth = new THREE.Mesh(new THREE.BoxGeometry(25.2, 4.6, 1.5), creamStucco);
+  mvNorth.position.set(1.5, 2.55, -11.2);
+  mvNorth.castShadow = true;
+  const mvSouth = new THREE.Mesh(new THREE.BoxGeometry(25.2, 4.6, 1.5), creamStucco);
+  mvSouth.position.set(1.5, 2.55, 11.2);
+  mvSouth.castShadow = true;
+  // Bedroom/Bathroom suite partition (matches STATIC_COLLIDERS!)
+  const mvPart = new THREE.Mesh(new THREE.BoxGeometry(0.7, 4.3, 6.2), creamStucco);
+  mvPart.position.set(2.85, 2.45, -7.3);
+  mayaVilla.add(mvBack, mvNorth, mvSouth, mvPart);
+
+  // Second floor Art-Deco terrace volume + terracotta cornice + aqua neon trim
+  const mvUpper = new THREE.Mesh(new THREE.BoxGeometry(22, 4.1, 24.8), creamStucco);
+  mvUpper.position.set(2.5, 6.8, 0);
+  mvUpper.castShadow = true;
+  const mvRoofCap = new THREE.Mesh(new THREE.BoxGeometry(24.2, 1.2, 26.8), terracottaMat);
+  mvRoofCap.position.set(2.5, 9.2, 0);
+  const mvGlow = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.45, 10), new THREE.MeshBasicMaterial({ color: '#14b8a6' }));
+  mvGlow.position.set(-8.6, 4.85, 0);
+  const mvRail = new THREE.Mesh(new THREE.BoxGeometry(0.18, 1.0, 22), casaGlassMat);
+  mvRail.position.set(-10.2, 5.2, 0);
+  const mvTerrace = new THREE.Mesh(new THREE.BoxGeometry(3.2, 0.28, 24.2), marbleMat);
+  mvTerrace.position.set(-9.4, 4.68, 0);
+  mayaVilla.add(mvUpper, mvRoofCap, mvGlow, mvRail, mvTerrace);
+
+  // Recessed warm ceiling strips inside Maya's Villa
+  const mvLightA = new THREE.Mesh(new THREE.BoxGeometry(0.45, 0.08, 18), warmGlowMat);
+  mvLightA.position.set(-3.5, 4.55, 0);
+  const mvLightB = new THREE.Mesh(new THREE.BoxGeometry(0.45, 0.08, 18), warmGlowMat);
+  mvLightB.position.set(6.8, 4.55, 0);
+  mayaVilla.add(mvLightA, mvLightB);
+
+  // Kitchen bar counter inside Maya's Villa (matches STATIC_COLLIDERS!)
+  const mvBar = new THREE.Mesh(new THREE.BoxGeometry(4.4, 1.15, 1.7), tealTrimMat);
+  mvBar.position.set(7.0, 0.88, 5.1);
+  mayaVilla.add(mvBar);
+
+  // Coastal plunge pool on Maya's south-west terrace
+  const mvPoolLip = new THREE.Mesh(new THREE.BoxGeometry(9.0, 0.22, 10.5), creamStucco);
+  mvPoolLip.position.set(-14.5, 0.2, 11.5);
+  const mvPool = new THREE.Mesh(new THREE.BoxGeometry(7.6, 0.16, 9.2), poolMat);
+  mvPool.position.set(-14.5, 0.28, 11.5);
+  mayaVilla.add(mvPoolLip, mvPool);
+
+  scene.add(mayaVilla);
+  streaming.register({
+    object: mayaVilla,
+    x: MAYA_HOME_POS.x,
+    y: mayaBaseY + 4.5,
+    z: MAYA_HOME_POS.z,
+    radius: 36,
     kind: 'building',
     alwaysVisible: true,
   });
@@ -798,21 +891,19 @@ export function buildCoastalWorld(
   scene.add(gasCanopy);
   streaming.register({ object: gasCanopy, x: -158, y: 4, z: 74, radius: 12, kind: 'prop' });
 
-  // Port Shipping Containers
+  // Port Shipping Containers (shared single source of truth with STATIC_COLLIDERS!)
   const containerColors = ['#c2410c', '#0369a1', '#15803d', '#b45309', '#475569'];
   const cGeo = new THREE.BoxGeometry(3.2, 3.0, 8.5);
-  for (let i = 0; i < 12; i++) {
-    const cx = -90 + (i % 6) * 14;
-    const cz = 198 + Math.floor(i / 6) * 11;
+  SHIPPING_CONTAINERS.forEach((sc) => {
     const cont = new THREE.Mesh(
       cGeo,
-      new THREE.MeshStandardMaterial({ color: containerColors[i % containerColors.length], roughness: 0.65, metalness: 0.32 }),
+      new THREE.MeshStandardMaterial({ color: containerColors[sc.colorIdx], roughness: 0.65, metalness: 0.32 }),
     );
-    cont.position.set(cx, 2.7, cz);
+    cont.position.set(sc.x, 2.7, sc.z);
     cont.castShadow = true;
     scene.add(cont);
-    streaming.register({ object: cont, x: cx, y: 2.7, z: cz, radius: 6, kind: 'prop' });
-  }
+    streaming.register({ object: cont, x: sc.x, y: 2.7, z: sc.z, radius: 6, kind: 'prop' });
+  });
 
   // Harbor Pier & Marina Boat Dock
   const woodMat = new THREE.MeshStandardMaterial({ color: '#785a3a', roughness: 0.9 });
@@ -1124,65 +1215,191 @@ export function buildCoastalWorld(
   scene.add(rainPoints);
 
   const bobbingProps: { mesh: THREE.Object3D; baseY: number; phase: number; x: number; z: number }[] = [];
+  const swayFoliage: { mesh: THREE.Object3D; baseRotZ: number; baseRotX: number; phase: number }[] = [];
 
-  // Hydrate real bundled CC0 .glb models asynchronously (zero external URLs, 100% offline!)
+  // Hydrate ALL bundled CC0 .glb models asynchronously (zero external URLs, 100% offline!)
   void (async () => {
-    const [skyA, skyC, houseA, houseF, sail, palmT, palmB, pine, rock, sofa, lounger] =
-      await Promise.all([
-        loadPackagedModel('skyscraperA'),
-        loadPackagedModel('skyscraperC'),
-        loadPackagedModel('houseA'),
-        loadPackagedModel('houseF'),
-        loadPackagedModel('sailboat'),
-        loadPackagedModel('palmTall'),
-        loadPackagedModel('palmBend'),
-        loadPackagedModel('pineTree'),
-        loadPackagedModel('rockLarge'),
-        loadPackagedModel('sofaCorner'),
-        loadPackagedModel('poolLounger'),
-      ]);
+    const [
+      skyA, skyB, skyC, skyD, skyE, shopA, shopB, awning,
+      houseA, houseB, houseD, houseF, houseK, planter,
+      whA, whB, indTank, chimney,
+      lampCurved, lampDouble, barrier, signHwy,
+      sail, palmT, palmB, pine, oak, bush, rock,
+      sofa, lounger, bed, fridge, stove, cabinet, tableCoffee, tv, toilet, tub, plant, chair, tableDining, lampFloor,
+    ] = await Promise.all([
+      loadPackagedModel('skyscraperA'),
+      loadPackagedModel('skyscraperB'),
+      loadPackagedModel('skyscraperC'),
+      loadPackagedModel('skyscraperD'),
+      loadPackagedModel('skyscraperE'),
+      loadPackagedModel('shopA'),
+      loadPackagedModel('shopB'),
+      loadPackagedModel('awning'),
+      loadPackagedModel('houseA'),
+      loadPackagedModel('houseB'),
+      loadPackagedModel('houseD'),
+      loadPackagedModel('houseF'),
+      loadPackagedModel('houseK'),
+      loadPackagedModel('planter'),
+      loadPackagedModel('warehouseA'),
+      loadPackagedModel('warehouseB'),
+      loadPackagedModel('industrialTank'),
+      loadPackagedModel('chimney'),
+      loadPackagedModel('lampCurved'),
+      loadPackagedModel('lampDouble'),
+      loadPackagedModel('barrier'),
+      loadPackagedModel('signHighway'),
+      loadPackagedModel('sailboat'),
+      loadPackagedModel('palmTall'),
+      loadPackagedModel('palmBend'),
+      loadPackagedModel('pineTree'),
+      loadPackagedModel('treeOak'),
+      loadPackagedModel('bushLarge'),
+      loadPackagedModel('rockLarge'),
+      loadPackagedModel('sofaCorner'),
+      loadPackagedModel('poolLounger'),
+      loadPackagedModel('bedDouble'),
+      loadPackagedModel('kitchenFridge'),
+      loadPackagedModel('kitchenStove'),
+      loadPackagedModel('kitchenCabinet'),
+      loadPackagedModel('tableCoffee'),
+      loadPackagedModel('tvModern'),
+      loadPackagedModel('toilet'),
+      loadPackagedModel('bathtub'),
+      loadPackagedModel('pottedPlant'),
+      loadPackagedModel('chairModern'),
+      loadPackagedModel('tableDining'),
+      loadPackagedModel('lampFloor'),
+    ]);
 
-    // Real GLB Downtown Accent Towers flanking the skyline
-    const extraTowers: [number, number, number, boolean, number][] = [
-      [-115, -78, 56, true, 0],
-      [-40, -146, 62, false, Math.PI / 2],
-      [28, -90, 50, true, Math.PI],
-      [34, 38, 44, false, -Math.PI / 2],
-    ];
-    for (const [tx, tz, th, useA, yaw] of extraTowers) {
-      const entry = useA ? skyA : skyC;
+    const modelMap = {
+      skyscraperA: skyA,
+      skyscraperB: skyB,
+      skyscraperC: skyC,
+      skyscraperD: skyD,
+      skyscraperE: skyE,
+      shopA,
+      shopB,
+      houseA,
+      houseB,
+      houseD,
+      houseF,
+      houseK,
+      warehouseA: whA,
+      warehouseB: whB,
+      industrialTank: indTank,
+    };
+
+    // Real GLB Downtown Skyscrapers (exact match to STATIC_COLLIDERS!)
+    for (const s of GLB_TOWER_SPOTS) {
+      const entry = modelMap[s.model];
       if (!entry) continue;
-      const towerMesh = clonePackagedModel(entry);
-      normalizeToHeight(towerMesh, th);
-      upgradePropMaterials(towerMesh, { roughness: 0.28, metalness: 0.55, envMapIntensity: 1.45 });
-      const ty = Math.max(1.2, groundHeightAt(tx, tz));
-      towerMesh.position.set(tx, ty, tz);
-      towerMesh.rotation.y = yaw;
-      scene.add(towerMesh);
-      streaming.register({ object: towerMesh, x: tx, y: ty + th * 0.5, z: tz, radius: th * 0.6, kind: 'building' });
-      streaming.addOccluder({ minX: tx - 14, maxX: tx + 14, minZ: tz - 14, maxZ: tz + 14, height: th });
+      const mesh = clonePackagedModel(entry);
+      normalizeToHeight(mesh, s.h);
+      upgradePropMaterials(mesh, { roughness: 0.24, metalness: 0.58, envMapIntensity: 1.55 });
+      const ty = Math.max(1.2, groundHeightAt(s.x, s.z));
+      mesh.position.set(s.x, ty, s.z);
+      mesh.rotation.y = s.yaw;
+      scene.add(mesh);
+      streaming.register({ object: mesh, x: s.x, y: ty + s.h * 0.5, z: s.z, radius: s.h * 0.62, kind: 'building' });
+      streaming.addOccluder({ minX: s.x - s.halfW, maxX: s.x + s.halfW, minZ: s.z - s.halfD, maxZ: s.z + s.halfD, height: s.h });
+    }
+
+    // Real GLB Commercial Shops & Strip Stores
+    for (const s of GLB_SHOP_SPOTS) {
+      const entry = modelMap[s.model];
+      if (!entry) continue;
+      const mesh = clonePackagedModel(entry);
+      normalizeToHeight(mesh, s.h);
+      upgradePropMaterials(mesh, { roughness: 0.52, metalness: 0.16, envMapIntensity: 1.3 });
+      const ty = Math.max(1.2, groundHeightAt(s.x, s.z));
+      mesh.position.set(s.x, ty, s.z);
+      mesh.rotation.y = s.yaw;
+      scene.add(mesh);
+      streaming.register({ object: mesh, x: s.x, y: ty + s.h * 0.5, z: s.z, radius: 16, kind: 'building' });
     }
 
     // Real GLB Suburban Villas in Palm Suburbs & Casa Solis Estates
-    const villaSpots: [number, number, number, boolean, number][] = [
-      [-262, -118, 9.5, true, Math.PI / 2],
-      [-262, 54, 10.2, false, -Math.PI / 2],
-      [-355, -24, 9.2, true, 0],
-      [-355, -72, 10.0, false, Math.PI],
-      [-168, -104, 8.8, true, Math.PI / 2],
-      [-212, 48, 9.0, false, -Math.PI / 2],
-    ];
-    for (const [vx, vz, vh, useA, yaw] of villaSpots) {
-      const entry = useA ? houseA : houseF;
+    for (const s of GLB_VILLA_SPOTS) {
+      const entry = modelMap[s.model];
       if (!entry) continue;
       const villa = clonePackagedModel(entry);
-      normalizeToHeight(villa, vh);
-      upgradePropMaterials(villa, { roughness: 0.72, metalness: 0.08 });
-      const vy = Math.max(1.2, groundHeightAt(vx, vz));
-      villa.position.set(vx, vy, vz);
-      villa.rotation.y = yaw;
+      normalizeToHeight(villa, s.h);
+      upgradePropMaterials(villa, { roughness: 0.68, metalness: 0.06, envMapIntensity: 1.2 });
+      const vy = Math.max(1.2, groundHeightAt(s.x, s.z));
+      villa.position.set(s.x, vy, s.z);
+      villa.rotation.y = s.yaw;
       scene.add(villa);
-      streaming.register({ object: villa, x: vx, y: vy + vh * 0.5, z: vz, radius: 14, kind: 'building' });
+      streaming.register({ object: villa, x: s.x, y: vy + s.h * 0.5, z: s.z, radius: 15, kind: 'building' });
+    }
+
+    // Real GLB Industrial Warehouses & Tanks at Harbor Port & South Docks
+    for (const s of GLB_INDUSTRIAL_SPOTS) {
+      const entry = modelMap[s.model];
+      if (!entry) continue;
+      const mesh = clonePackagedModel(entry);
+      normalizeToHeight(mesh, s.h);
+      upgradePropMaterials(mesh, { roughness: 0.58, metalness: 0.36, envMapIntensity: 1.25 });
+      const ty = Math.max(1.2, groundHeightAt(s.x, s.z));
+      mesh.position.set(s.x, ty, s.z);
+      mesh.rotation.y = s.yaw;
+      scene.add(mesh);
+      streaming.register({ object: mesh, x: s.x, y: ty + s.h * 0.5, z: s.z, radius: 18, kind: 'building' });
+    }
+    if (chimney) {
+      [[-70, 290], [18, 355]].forEach(([cx, cz]) => {
+        const cm = clonePackagedModel(chimney);
+        normalizeToHeight(cm, 22);
+        upgradePropMaterials(cm, { roughness: 0.65, metalness: 0.32 });
+        cm.position.set(cx, 1.2, cz);
+        scene.add(cm);
+        streaming.register({ object: cm, x: cx, y: 12, z: cz, radius: 16, kind: 'prop' });
+      });
+    }
+
+    // Street Props: Highway signs, curved lamps, awnings, construction barriers, planters
+    if (signHwy) {
+      [[102, 20, Math.PI / 2], [-30, 120, 0], [312, 20, Math.PI / 2]].forEach(([sx, sz, yaw]) => {
+        const sm = clonePackagedModel(signHwy);
+        normalizeToHeight(sm, 7.6);
+        upgradePropMaterials(sm, { roughness: 0.45, metalness: 0.45 });
+        sm.position.set(sx, 1.25, sz);
+        sm.rotation.y = yaw;
+        scene.add(sm);
+        streaming.register({ object: sm, x: sx, y: 5, z: sz, radius: 12, kind: 'prop' });
+      });
+    }
+    if (lampCurved && lampDouble) {
+      for (let z = -140; z <= 100; z += 60) {
+        const lm = clonePackagedModel(z % 120 === 0 ? lampDouble : lampCurved);
+        normalizeToHeight(lm, 8.2);
+        upgradePropMaterials(lm, { roughness: 0.38, metalness: 0.62 });
+        lm.position.set(84, 1.25, z);
+        lm.rotation.y = -Math.PI / 2;
+        scene.add(lm);
+        streaming.register({ object: lm, x: 84, y: 5, z, radius: 10, kind: 'prop' });
+      }
+    }
+    if (barrier) {
+      [[56, 212], [62, 212], [-128, -252], [-122, -252]].forEach(([bx, bz]) => {
+        const bm = clonePackagedModel(barrier);
+        normalizeToHeight(bm, 1.2);
+        upgradePropMaterials(bm, { roughness: 0.72, metalness: 0.1 });
+        bm.position.set(bx, 1.25, bz);
+        scene.add(bm);
+        streaming.register({ object: bm, x: bx, y: 1.8, z: bz, radius: 5, kind: 'prop' });
+      });
+    }
+    if (awning) {
+      [[75, -36, Math.PI / 2], [75, 70, Math.PI / 2]].forEach(([ax, az, yaw]) => {
+        const am = clonePackagedModel(awning);
+        normalizeToHeight(am, 3.6);
+        upgradePropMaterials(am, { roughness: 0.55, metalness: 0.1 });
+        am.position.set(ax, 1.25, az);
+        am.rotation.y = yaw;
+        scene.add(am);
+        streaming.register({ object: am, x: ax, y: 3, z: az, radius: 8, kind: 'prop' });
+      });
     }
 
     // Real GLB Sailboats moored in Solis Bay & Marina Island Harbor (synced to waveHeightAt!)
@@ -1208,34 +1425,83 @@ export function buildCoastalWorld(
       });
     }
 
-    // Real GLB Furniture inside Casa Solis living patio & poolside
-    if (sofa) {
-      const sMesh = clonePackagedModel(sofa);
-      normalizeToHeight(sMesh, 1.15);
-      upgradePropMaterials(sMesh, { roughness: 0.82, metalness: 0.04 });
-      sMesh.position.set(HOUSE_POS.x + 2.2, casaBaseY + 0.28, HOUSE_POS.z + 2.2);
-      sMesh.rotation.y = Math.PI / 2;
-      scene.add(sMesh);
-      streaming.register({ object: sMesh, x: HOUSE_POS.x + 2.2, y: casaBaseY + 0.9, z: HOUSE_POS.z + 2.2, radius: 5, kind: 'interior' });
-    }
+    // Helper to place interior GLB furniture cleanly grounded on floor
+    const placeFurn = (
+      entry: Awaited<ReturnType<typeof loadPackagedModel>>,
+      x: number,
+      floorY: number,
+      z: number,
+      h: number,
+      yaw = 0,
+      rough = 0.72,
+    ) => {
+      if (!entry) return;
+      const m = clonePackagedModel(entry);
+      normalizeToHeight(m, h);
+      upgradePropMaterials(m, { roughness: rough, metalness: 0.08 });
+      m.position.set(x, floorY, z);
+      m.rotation.y = yaw;
+      scene.add(m);
+      streaming.register({ object: m, x, y: floorY + h * 0.5, z, radius: 6, kind: 'interior', alwaysVisible: true });
+    };
+
+    // Lucas's Home (Casa Solis) full CC0 furniture (Living, Kitchen, Bedroom, Bathroom, Patio)
+    const lfY = casaBaseY + 0.32;
+    placeFurn(sofa, HOUSE_POS.x + 2.2, casaBaseY + 0.28, HOUSE_POS.z + 2.2, 1.15, Math.PI / 2, 0.82);
+    placeFurn(tableCoffee, HOUSE_POS.x - 9.2, lfY, HOUSE_POS.z - 0.2, 0.55, 0, 0.3);
+    placeFurn(tv, HOUSE_POS.x - 13.6, lfY + 0.6, HOUSE_POS.z - 0.2, 1.55, Math.PI / 2, 0.22);
+    placeFurn(bed, HOUSE_POS.x - 11.4, lfY, HOUSE_POS.z - 8.4, 0.98, 0, 0.85);
+    placeFurn(fridge, HOUSE_POS.x - 13.6, lfY, HOUSE_POS.z + 8.6, 2.25, Math.PI / 2, 0.25);
+    placeFurn(stove, HOUSE_POS.x - 13.6, lfY, HOUSE_POS.z + 6.4, 1.12, Math.PI / 2, 0.35);
+    placeFurn(cabinet, HOUSE_POS.x - 13.6, lfY, HOUSE_POS.z + 4.4, 1.05, Math.PI / 2, 0.62);
+    placeFurn(toilet, HOUSE_POS.x - 6.2, lfY, HOUSE_POS.z - 9.4, 0.92, 0, 0.22);
+    placeFurn(tub, HOUSE_POS.x - 3.6, lfY, HOUSE_POS.z - 9.0, 0.82, Math.PI / 2, 0.2);
+    placeFurn(tableDining, HOUSE_POS.x - 4.2, lfY, HOUSE_POS.z + 3.2, 0.92, 0, 0.58);
+    placeFurn(chair, HOUSE_POS.x - 5.4, lfY, HOUSE_POS.z + 3.2, 0.98, Math.PI / 2, 0.78);
+    placeFurn(chair, HOUSE_POS.x - 3.0, lfY, HOUSE_POS.z + 3.2, 0.98, -Math.PI / 2, 0.78);
+    placeFurn(plant, HOUSE_POS.x + 1.8, casaBaseY + 0.28, HOUSE_POS.z - 8.8, 1.65, 0, 0.75);
+    placeFurn(lampFloor, HOUSE_POS.x - 12.6, lfY, HOUSE_POS.z - 3.4, 2.0, 0, 0.45);
     if (lounger) {
       for (let i = 0; i < 3; i++) {
-        const lMesh = clonePackagedModel(lounger);
-        normalizeToHeight(lMesh, 0.92);
-        upgradePropMaterials(lMesh, { roughness: 0.65, metalness: 0.08 });
         const lx = HOUSE_POS.x + 16.5;
         const lz = HOUSE_POS.z - 6.5 + i * 3.4;
-        lMesh.position.set(lx, casaBaseY + 0.28, lz);
-        lMesh.rotation.y = -Math.PI / 2;
-        scene.add(lMesh);
-        streaming.register({ object: lMesh, x: lx, y: casaBaseY + 0.7, z: lz, radius: 4, kind: 'prop' });
+        placeFurn(lounger, lx, casaBaseY + 0.28, lz, 0.92, -Math.PI / 2, 0.65);
       }
     }
+    if (planter) {
+      placeFurn(planter, HOUSE_POS.x + 5.8, casaBaseY + 0.28, HOUSE_POS.z - 10.6, 1.2, 0, 0.82);
+      placeFurn(planter, HOUSE_POS.x + 5.8, casaBaseY + 0.28, HOUSE_POS.z + 10.6, 1.2, 0, 0.82);
+    }
 
-    // Real GLB Detailed Palm Trees along Sunset Strip, Beach, Casa Solis & Islands
+    // Maya's Home (Marina Villa) full CC0 furniture (distinct layout & palette!)
+    const mfY = mayaBaseY + 0.34;
+    placeFurn(sofa, MAYA_HOME_POS.x - 1.8, mfY, MAYA_HOME_POS.z - 1.2, 1.12, -Math.PI / 2, 0.8);
+    placeFurn(tableCoffee, MAYA_HOME_POS.x - 4.2, mfY, MAYA_HOME_POS.z - 1.2, 0.56, 0, 0.28);
+    placeFurn(tv, MAYA_HOME_POS.x + 1.2, mfY + 0.35, MAYA_HOME_POS.z - 1.2, 1.6, -Math.PI / 2, 0.22);
+    placeFurn(bed, MAYA_HOME_POS.x + 8.6, mfY, MAYA_HOME_POS.z - 7.8, 1.0, Math.PI, 0.84);
+    placeFurn(toilet, MAYA_HOME_POS.x + 1.2, mfY, MAYA_HOME_POS.z - 9.2, 0.92, 0, 0.22);
+    placeFurn(tub, MAYA_HOME_POS.x - 1.4, mfY, MAYA_HOME_POS.z - 8.8, 0.82, 0, 0.2);
+    placeFurn(fridge, MAYA_HOME_POS.x + 11.4, mfY, MAYA_HOME_POS.z + 8.2, 2.25, -Math.PI / 2, 0.25);
+    placeFurn(stove, MAYA_HOME_POS.x + 11.4, mfY, MAYA_HOME_POS.z + 5.8, 1.12, -Math.PI / 2, 0.35);
+    placeFurn(cabinet, MAYA_HOME_POS.x + 11.4, mfY, MAYA_HOME_POS.z + 3.4, 1.05, -Math.PI / 2, 0.62);
+    placeFurn(tableDining, MAYA_HOME_POS.x + 2.8, mfY, MAYA_HOME_POS.z + 5.4, 0.92, 0, 0.56);
+    placeFurn(chair, MAYA_HOME_POS.x + 1.6, mfY, MAYA_HOME_POS.z + 5.4, 0.98, Math.PI / 2, 0.78);
+    placeFurn(chair, MAYA_HOME_POS.x + 4.0, mfY, MAYA_HOME_POS.z + 5.4, 0.98, -Math.PI / 2, 0.78);
+    placeFurn(plant, MAYA_HOME_POS.x - 8.6, mfY, MAYA_HOME_POS.z - 8.6, 1.75, 0, 0.75);
+    placeFurn(lampFloor, MAYA_HOME_POS.x + 10.6, mfY, MAYA_HOME_POS.z - 2.6, 2.0, 0, 0.45);
+    placeFurn(lounger, MAYA_HOME_POS.x - 18.8, mayaBaseY + 0.28, MAYA_HOME_POS.z + 10.0, 0.92, Math.PI / 2, 0.65);
+    placeFurn(lounger, MAYA_HOME_POS.x - 18.8, mayaBaseY + 0.28, MAYA_HOME_POS.z + 13.4, 0.92, Math.PI / 2, 0.65);
+    if (planter) {
+      placeFurn(planter, MAYA_HOME_POS.x - 10.8, mayaBaseY + 0.28, MAYA_HOME_POS.z - 10.6, 1.25, 0, 0.8);
+      placeFurn(planter, MAYA_HOME_POS.x - 10.8, mayaBaseY + 0.28, MAYA_HOME_POS.z + 10.6, 1.25, 0, 0.8);
+    }
+
+    // Real GLB Detailed Palm Trees (with subtle wind sway!)
     const heroPalms: [number, number, number][] = [
       [HOUSE_POS.x + 24, HOUSE_POS.z - 12, 11.5],
       [HOUSE_POS.x + 24, HOUSE_POS.z + 12, 10.8],
+      [MAYA_HOME_POS.x - 16, MAYA_HOME_POS.z - 12, 11.8],
+      [MAYA_HOME_POS.x - 16, MAYA_HOME_POS.z + 18, 10.6],
       [118, -18, 12.2],
       [118, -56, 11.6],
       [118, 52, 12.0],
@@ -1255,8 +1521,40 @@ export function buildCoastalWorld(
       pMesh.position.set(px, py, pz);
       pMesh.rotation.y = i * 1.3;
       scene.add(pMesh);
+      swayFoliage.push({ mesh: pMesh, baseRotZ: 0, baseRotX: 0, phase: i * 0.9 });
       streaming.register({ object: pMesh, x: px, y: py + ph * 0.5, z: pz, radius: 9, kind: 'foliage' });
     });
+
+    // Real GLB Oaks & Bushes along Suburbs & Estates (with gentle wind sway!)
+    if (oak) {
+      [[-228, -95], [-232, 32], [-285, -145], [-290, 42], [-178, 45]].forEach(([ox, oz], i) => {
+        const om = clonePackagedModel(oak);
+        normalizeToHeight(om, 9.8 + (i % 3) * 1.4);
+        upgradePropMaterials(om, { roughness: 0.84, metalness: 0.02 });
+        const oy = groundHeightAt(ox, oz);
+        om.position.set(ox, oy, oz);
+        om.rotation.y = i * 1.1;
+        scene.add(om);
+        swayFoliage.push({ mesh: om, baseRotZ: 0, baseRotX: 0, phase: i * 1.7 + 0.5 });
+        streaming.register({ object: om, x: ox, y: oy + 5, z: oz, radius: 10, kind: 'foliage' });
+      });
+    }
+    if (bush) {
+      [
+        [HOUSE_POS.x + 12, HOUSE_POS.z - 18], [HOUSE_POS.x + 12, HOUSE_POS.z + 18],
+        [MAYA_HOME_POS.x - 20, MAYA_HOME_POS.z - 8], [MAYA_HOME_POS.x - 20, MAYA_HOME_POS.z + 2],
+        [106, -42], [106, 4], [106, 56], [-145, -18],
+      ].forEach(([bx, bz], i) => {
+        const bm = clonePackagedModel(bush);
+        normalizeToHeight(bm, 1.85);
+        upgradePropMaterials(bm, { roughness: 0.88, metalness: 0.02 });
+        bm.position.set(bx, groundHeightAt(bx, bz), bz);
+        bm.rotation.y = i * 1.4;
+        scene.add(bm);
+        swayFoliage.push({ mesh: bm, baseRotZ: 0, baseRotX: 0, phase: i * 0.7 });
+        streaming.register({ object: bm, x: bx, y: 2.0, z: bz, radius: 5, kind: 'foliage' });
+      });
+    }
 
     // Real GLB Pines at Canyon Bluffs / Pine Ridge & Coastal Rocks along shoreline
     if (pine) {
@@ -1271,6 +1569,7 @@ export function buildCoastalWorld(
         pMesh.position.set(px, py, pz);
         pMesh.rotation.y = i * 0.9;
         scene.add(pMesh);
+        swayFoliage.push({ mesh: pMesh, baseRotZ: 0, baseRotX: 0, phase: i * 0.55 });
         streaming.register({ object: pMesh, x: px, y: py + ph * 0.5, z: pz, radius: 9, kind: 'foliage' });
       }
     }
@@ -1319,5 +1618,6 @@ export function buildCoastalWorld(
     rimLight,
     clouds,
     bobbingProps,
+    swayFoliage,
   };
 }

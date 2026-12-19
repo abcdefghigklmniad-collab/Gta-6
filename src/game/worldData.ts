@@ -7,7 +7,8 @@ export const BRIDGE_Z = 20;
 export const BRIDGE_X_START = 145;
 export const BRIDGE_X_END = 275;
 export const BRIDGE_HALF_WIDTH = 8.5;
-export const HOUSE_POS = { x: -315, z: -42 };
+export const HOUSE_POS = { x: -315, z: -42 }; // Lucas's Home · Casa Solis
+export const MAYA_HOME_POS = { x: 355, z: -48 }; // Maya's Home · Marina Villa
 
 export type SurfaceType = 'asphalt' | 'sand' | 'mud' | 'grass' | 'water' | 'interior';
 
@@ -22,14 +23,15 @@ export interface TeleportSpot {
 }
 
 export const FAST_TELEPORT_LOCATIONS: TeleportSpot[] = [
-  { id: 'home', label: 'Our House · Casa Solis', subtitle: 'Interior, Pool & Weapons', x: HOUSE_POS.x + 14, z: HOUSE_POS.z, yaw: -Math.PI / 2, color: '#f59e0b' },
+  { id: 'lucas_home', label: "Lucas's Home · Casa Solis", subtitle: 'Oceanfront Villa, Pool, Rooms & Armory', x: HOUSE_POS.x + 15, z: HOUSE_POS.z, yaw: -Math.PI / 2, color: '#f59e0b' },
+  { id: 'maya_home', label: "Maya's Home · Marina Villa", subtitle: 'Bay Terrace Residence, Garage & Rooms', x: MAYA_HOME_POS.x - 16, z: MAYA_HOME_POS.z, yaw: Math.PI / 2, color: '#14b8a6' },
   { id: 'mirage', label: 'Club Mirage (Interior)', subtitle: 'VIP Neon Lounge', x: 76, z: -125, yaw: -Math.PI / 2, color: '#c084fc' },
   { id: 'diner', label: 'Palms Diner (Interior)', subtitle: 'Coastal Diner & Booths', x: -152, z: -18, yaw: Math.PI, color: '#22c55e' },
   { id: 'downtown', label: 'Downtown Skyline', subtitle: 'Skyscrapers & Garage', x: -20, z: -10, yaw: 0, color: '#38bdf8' },
   { id: 'beach', label: 'Bayfront Beach', subtitle: 'Sand, Waves & Sunset Strip', x: 132, z: -18, yaw: Math.PI / 2, color: '#fbbf24' },
   { id: 'airport', label: 'Solaris Airport', subtitle: 'Runway & Helipad', x: 82, z: -268, yaw: -Math.PI / 2, color: '#94a3b8' },
   { id: 'port', label: 'Harbor Port', subtitle: 'Docks & Cargo Cranes', x: 28, z: 222, yaw: 0, color: '#fb923c' },
-  { id: 'marina', label: 'Marina Island', subtitle: 'Lighthouse & Safehouse', x: 338, z: -32, yaw: 0, color: '#06b6d4' },
+  { id: 'marina', label: 'Marina Island', subtitle: 'Lighthouse & Yacht Bay', x: 336, z: 24, yaw: 0, color: '#06b6d4' },
   { id: 'palmkey', label: 'Palm Key South', subtitle: 'Tropical Resort Island', x: 388, z: 268, yaw: 0, color: '#2dd4bf' },
   { id: 'bayou', label: 'Cypress Bayou', subtitle: 'Mud Marsh & Alligators', x: -265, z: 218, yaw: Math.PI, color: '#14b8a6' },
   { id: 'ridge', label: 'Pine Ridge Bluffs', subtitle: 'Forest Hills Overlook', x: -292, z: -288, yaw: 0, color: '#84cc16' },
@@ -95,7 +97,8 @@ export const DISTRICTS: DistrictInfo[] = [
 ];
 
 export const INTERACTIVE_ZONES: InteractiveZone[] = [
-  { id: 'our_house', kind: 'house', label: 'Casa Solis · Our House (Restock & Save)', x: HOUSE_POS.x + 18, z: HOUSE_POS.z, radius: 11, color: '#f59e0b' },
+  { id: 'our_house', kind: 'house', label: "Lucas's Home · Rest, Outfit, Save & Armory", x: HOUSE_POS.x + 12, z: HOUSE_POS.z, radius: 10, color: '#f59e0b' },
+  { id: 'maya_home', kind: 'safehouse', label: "Maya's Home · Rest, Outfit, Save & Garage", x: MAYA_HOME_POS.x - 14, z: MAYA_HOME_POS.z, radius: 10, color: '#14b8a6' },
   { id: 'garage_dt', kind: 'garage', label: 'Coastline Customs', x: -75, z: 58, radius: 11, color: '#f59e0b' },
   { id: 'boutique_deco', kind: 'boutique', label: 'Deco Apparel', x: 68, z: -35, radius: 9, color: '#fb7185' },
   { id: 'diner_sub', kind: 'diner', label: 'Palms Diner', x: -158, z: -12, radius: 9, color: '#22c55e' },
@@ -105,7 +108,6 @@ export const INTERACTIVE_ZONES: InteractiveZone[] = [
   { id: 'helipad_port', kind: 'helipad', label: 'Port Helipad', x: 28, z: 235, radius: 13, color: '#eab308' },
   { id: 'helipad_air', kind: 'helipad', label: 'Airport Helipad', x: 88, z: -262, radius: 13, color: '#eab308' },
   { id: 'helipad_palm', kind: 'helipad', label: 'Palm Key Helipad', x: 390, z: 275, radius: 13, color: '#eab308' },
-  { id: 'safehouse_island', kind: 'safehouse', label: 'Key Safehouse', x: 345, z: -45, radius: 10, color: '#14b8a6' },
 ];
 
 export const ROAD_SEGMENTS: RoadSegment[] = [
@@ -221,6 +223,9 @@ export const PARKED_VEHICLES: ParkedVehicleSpawn[] = [
   { kind: 'suv', x: -175, z: -42, yaw: Math.PI, paint: '#334155' },
   { kind: 'truck', x: -205, z: 195, yaw: 0.4, paint: '#3f6212' },
   { kind: 'sports', x: 335, z: -32, yaw: Math.PI / 2, paint: '#0ea5e9' },
+  // Personal fleet parked at Maya's Home (Marina Villa garage/driveway!)
+  { kind: 'suv', x: MAYA_HOME_POS.x - 22, z: MAYA_HOME_POS.z - 14, yaw: -Math.PI / 2, paint: '#14b8a6' },
+  { kind: 'motorcycle', x: MAYA_HOME_POS.x - 22, z: MAYA_HOME_POS.z + 10, yaw: -Math.PI / 2, paint: '#f43f5e' },
   { kind: 'motorcycle', x: -64, z: 48, yaw: -Math.PI / 2, paint: '#eab308' },
   { kind: 'police', x: 25, z: 32, yaw: Math.PI, paint: '#0f172a' },
   { kind: 'truck', x: -68, z: 355, yaw: 0, paint: '#475569' },
@@ -288,11 +293,69 @@ export const BUILDINGS: BuildingDef[] = [
   { x: 425, z: 315, w: 24, d: 20, h: 14, style: 'deco', color: '#e0f2fe', accent: '#f43f5e' },
 ];
 
+export interface GlbBuildingSpot {
+  x: number;
+  z: number;
+  h: number;
+  halfW: number;
+  halfD: number;
+  yaw: number;
+  model: 'skyscraperA' | 'skyscraperB' | 'skyscraperC' | 'skyscraperD' | 'skyscraperE' | 'shopA' | 'shopB' | 'houseA' | 'houseB' | 'houseD' | 'houseF' | 'houseK' | 'warehouseA' | 'warehouseB' | 'industrialTank';
+}
+
+// Single source of truth for GLB buildings AND their exact solid collision boxes!
+export const GLB_TOWER_SPOTS: GlbBuildingSpot[] = [
+  { x: -115, z: -78, h: 56, halfW: 9.5, halfD: 9.5, yaw: 0, model: 'skyscraperA' },
+  { x: -40, z: -146, h: 62, halfW: 9.5, halfD: 9.5, yaw: Math.PI / 2, model: 'skyscraperC' },
+  { x: 28, z: -90, h: 50, halfW: 9.0, halfD: 9.0, yaw: Math.PI, model: 'skyscraperB' },
+  { x: 34, z: 38, h: 44, halfW: 8.5, halfD: 8.5, yaw: -Math.PI / 2, model: 'skyscraperD' },
+  { x: -92, z: -162, h: 66, halfW: 9.5, halfD: 9.5, yaw: 0, model: 'skyscraperE' },
+  { x: -14, z: 102, h: 48, halfW: 9.0, halfD: 9.0, yaw: Math.PI, model: 'skyscraperB' },
+  { x: 18, z: -158, h: 54, halfW: 9.5, halfD: 9.5, yaw: 0, model: 'skyscraperD' },
+  { x: -58, z: 12, h: 42, halfW: 8.5, halfD: 8.5, yaw: Math.PI / 2, model: 'skyscraperE' },
+];
+
+export const GLB_SHOP_SPOTS: GlbBuildingSpot[] = [
+  { x: 64, z: 18, h: 12, halfW: 7.2, halfD: 7.2, yaw: Math.PI / 2, model: 'shopA' },
+  { x: 64, z: -84, h: 13.5, halfW: 7.4, halfD: 7.4, yaw: Math.PI / 2, model: 'shopB' },
+  { x: -14, z: 4, h: 11, halfW: 7.0, halfD: 7.0, yaw: 0, model: 'shopA' },
+  { x: -64, z: -102, h: 12.5, halfW: 7.2, halfD: 7.2, yaw: -Math.PI / 2, model: 'shopB' },
+  { x: 368, z: 12, h: 11, halfW: 6.8, halfD: 6.8, yaw: -Math.PI / 2, model: 'shopA' },
+];
+
+export const GLB_VILLA_SPOTS: GlbBuildingSpot[] = [
+  { x: -262, z: -118, h: 9.5, halfW: 7.2, halfD: 6.5, yaw: Math.PI / 2, model: 'houseA' },
+  { x: -262, z: 54, h: 10.2, halfW: 7.5, halfD: 6.8, yaw: -Math.PI / 2, model: 'houseF' },
+  { x: -355, z: -24, h: 9.2, halfW: 7.0, halfD: 6.4, yaw: 0, model: 'houseB' },
+  { x: -355, z: -72, h: 10.0, halfW: 7.4, halfD: 6.6, yaw: Math.PI, model: 'houseD' },
+  { x: -168, z: -104, h: 8.8, halfW: 6.8, halfD: 6.2, yaw: Math.PI / 2, model: 'houseK' },
+  { x: -212, z: 48, h: 9.0, halfW: 7.0, halfD: 6.4, yaw: -Math.PI / 2, model: 'houseB' },
+  { x: -268, z: -28, h: 9.4, halfW: 7.2, halfD: 6.5, yaw: Math.PI / 2, model: 'houseD' },
+  { x: -348, z: 24, h: 9.6, halfW: 7.2, halfD: 6.5, yaw: 0, model: 'houseK' },
+];
+
+export const GLB_INDUSTRIAL_SPOTS: GlbBuildingSpot[] = [
+  { x: -104, z: 268, h: 12, halfW: 8.8, halfD: 7.5, yaw: 0, model: 'warehouseA' },
+  { x: -56, z: 268, h: 13.5, halfW: 9.0, halfD: 8.0, yaw: Math.PI, model: 'warehouseB' },
+  { x: 4, z: 268, h: 11, halfW: 5.5, halfD: 5.5, yaw: 0, model: 'industrialTank' },
+  { x: -106, z: 365, h: 12.5, halfW: 8.6, halfD: 7.5, yaw: Math.PI / 2, model: 'warehouseB' },
+  { x: 24, z: 365, h: 10.5, halfW: 5.4, halfD: 5.4, yaw: 0, model: 'industrialTank' },
+];
+
+// Harbor shipping container boxes (shared between renderer & collider audit!)
+export const SHIPPING_CONTAINERS: { x: number; z: number; colorIdx: number }[] = Array.from({ length: 12 }, (_, i) => ({
+  x: -90 + (i % 6) * 14,
+  z: 198 + Math.floor(i / 6) * 11,
+  colorIdx: i % 5,
+}));
+
 export const STATIC_COLLIDERS: BoxCollider[] = [
   ...BUILDINGS.filter(
     (b) =>
-      // Exclude Club Mirage & Palms Diner solid shells so players can walk straight into their interiors!
-      !(b.x === 66 && b.z === -132) && !(b.x === -152 && b.z === -32),
+      // Exclude Club Mirage, Palms Diner & Maya's Marina Villa solid shells (built as full walk-in interiors!)
+      !(b.x === 66 && b.z === -132) &&
+      !(b.x === -152 && b.z === -32) &&
+      !(b.x === MAYA_HOME_POS.x && b.z === MAYA_HOME_POS.z),
   ).map((b) => ({
     minX: b.x - b.w * 0.5,
     maxX: b.x + b.w * 0.5,
@@ -300,18 +363,58 @@ export const STATIC_COLLIDERS: BoxCollider[] = [
     maxZ: b.z + b.d * 0.5,
     height: b.h,
   })),
-  // Club Mirage walk-in back/side walls (front facing +X stays wide open!)
-  { minX: 54, maxX: 56, minZ: -148, maxZ: -116, height: 10, label: 'Club Mirage Back' },
-  { minX: 54, maxX: 77, minZ: -148, maxZ: -146, height: 10, label: 'Club Mirage North' },
-  { minX: 54, maxX: 77, minZ: -118, maxZ: -116, height: 10, label: 'Club Mirage South' },
-  // Palms Diner walk-in back wall (front facing +Z stays open!)
-  { minX: -162, maxX: -142, minZ: -40, maxZ: -38, height: 6, label: 'Palms Diner Back' },
-  // Casa Solis back wall only (walk-in living room, kitchen, bedroom & armory stay wide open!)
-  { minX: HOUSE_POS.x - 16, maxX: HOUSE_POS.x - 14.4, minZ: HOUSE_POS.z - 12, maxZ: HOUSE_POS.z + 12, height: 8, label: 'Casa Solis Back Wall' },
-  { minX: HOUSE_POS.x - 16, maxX: HOUSE_POS.x + 2, minZ: HOUSE_POS.z - 12.2, maxZ: HOUSE_POS.z - 10.6, height: 8, label: 'Casa Solis North Wall' },
-  { minX: HOUSE_POS.x - 16, maxX: HOUSE_POS.x + 2, minZ: HOUSE_POS.z + 10.6, maxZ: HOUSE_POS.z + 12.2, height: 8, label: 'Casa Solis South Wall' },
+  // Exact colliders for EVERY GLB skyscraper, shop, suburban villa & industrial structure!
+  ...[...GLB_TOWER_SPOTS, ...GLB_SHOP_SPOTS, ...GLB_VILLA_SPOTS, ...GLB_INDUSTRIAL_SPOTS].map((s) => ({
+    minX: s.x - s.halfW,
+    maxX: s.x + s.halfW,
+    minZ: s.z - s.halfD,
+    maxZ: s.z + s.halfD,
+    height: s.h,
+    label: s.model,
+  })),
+  // Shipping containers at Harbor Port
+  ...SHIPPING_CONTAINERS.map((c) => ({
+    minX: c.x - 1.65,
+    maxX: c.x + 1.65,
+    minZ: c.z - 4.3,
+    maxZ: c.z + 4.3,
+    height: 3.1,
+    label: 'Container',
+  })),
+  // Airport Control Tower & Parked Aircraft
+  { minX: 29.8, maxX: 38.2, minZ: -256.2, maxZ: -247.8, height: 28, label: 'Control Tower' },
+  { minX: -93.8, maxX: -82.2, minZ: -349.5, maxZ: -340.5, height: 4.0, label: 'Parked Plane' },
+  // Gas Station Canopy columns
+  { minX: -164.0, maxX: -163.0, minZ: 73.5, maxZ: 74.5, height: 5.5, label: 'Gas Pillar' },
+  { minX: -153.0, maxX: -152.0, minZ: 73.5, maxZ: 74.5, height: 5.5, label: 'Gas Pillar' },
+  // Club Mirage walk-in exterior walls + DJ booth + bar counter (east front stays wide open!)
+  { minX: 54.6, maxX: 56.4, minZ: -148.2, maxZ: -115.8, height: 10, label: 'Club Mirage Back' },
+  { minX: 54.6, maxX: 77.2, minZ: -148.2, maxZ: -146.2, height: 10, label: 'Club Mirage North' },
+  { minX: 54.6, maxX: 77.2, minZ: -117.8, maxZ: -115.8, height: 10, label: 'Club Mirage South' },
+  { minX: 57.2, maxX: 59.7, minZ: -134.8, maxZ: -129.2, height: 1.8, label: 'Club DJ Booth' },
+  { minX: 60.2, maxX: 68.8, minZ: -144.4, maxZ: -142.6, height: 1.4, label: 'Club Bar' },
+  // Palms Diner walk-in back wall & counter (front facing +Z stays open!)
+  { minX: -161.6, maxX: -142.4, minZ: -39.3, maxZ: -37.7, height: 6, label: 'Palms Diner Back' },
+  { minX: -159.3, maxX: -147.7, minZ: -35.9, maxZ: -34.5, height: 1.3, label: 'Palms Diner Counter' },
+  // Lucas's Home (Casa Solis) exact walk-in walls + room partition (doorway kept wide open!)
+  { minX: HOUSE_POS.x - 16.0, maxX: HOUSE_POS.x - 14.3, minZ: HOUSE_POS.z - 12.2, maxZ: HOUSE_POS.z + 12.2, height: 8.5, label: "Lucas's Home Back" },
+  { minX: HOUSE_POS.x - 16.0, maxX: HOUSE_POS.x + 2.4, minZ: HOUSE_POS.z - 12.2, maxZ: HOUSE_POS.z - 10.6, height: 8.5, label: "Lucas's Home North" },
+  { minX: HOUSE_POS.x - 16.0, maxX: HOUSE_POS.x + 2.4, minZ: HOUSE_POS.z + 10.6, maxZ: HOUSE_POS.z + 12.2, height: 8.5, label: "Lucas's Home South" },
+  { minX: HOUSE_POS.x - 10.5, maxX: HOUSE_POS.x - 5.8, minZ: HOUSE_POS.z + 5.2, maxZ: HOUSE_POS.z + 7.2, height: 1.25, label: 'Kitchen Island' },
+  { minX: HOUSE_POS.x - 2.3, maxX: HOUSE_POS.x - 0.8, minZ: HOUSE_POS.z + 6.5, maxZ: HOUSE_POS.z + 9.9, height: 2.7, label: 'Armory Locker' },
+  // Subtle bathroom partition wall in Lucas's Home with wide doorway at z = -5.5..-1.5
+  { minX: HOUSE_POS.x - 8.2, maxX: HOUSE_POS.x - 7.5, minZ: HOUSE_POS.z - 10.6, maxZ: HOUSE_POS.z - 6.0, height: 4.5, label: 'Bath Partition' },
+  // Maya's Home (Marina Villa) exact walk-in walls (front facing -X Marina Road stays wide open!)
+  { minX: MAYA_HOME_POS.x + 12.6, maxX: MAYA_HOME_POS.x + 14.3, minZ: MAYA_HOME_POS.z - 12.0, maxZ: MAYA_HOME_POS.z + 12.0, height: 9.0, label: "Maya's Home Back" },
+  { minX: MAYA_HOME_POS.x - 11.2, maxX: MAYA_HOME_POS.x + 14.3, minZ: MAYA_HOME_POS.z - 12.0, maxZ: MAYA_HOME_POS.z - 10.4, height: 9.0, label: "Maya's Home North" },
+  { minX: MAYA_HOME_POS.x - 11.2, maxX: MAYA_HOME_POS.x + 14.3, minZ: MAYA_HOME_POS.z + 10.4, maxZ: MAYA_HOME_POS.z + 12.0, height: 9.0, label: "Maya's Home South" },
+  { minX: MAYA_HOME_POS.x + 2.5, maxX: MAYA_HOME_POS.x + 3.2, minZ: MAYA_HOME_POS.z - 10.4, maxZ: MAYA_HOME_POS.z - 4.2, height: 4.4, label: 'Maya Suite Partition' },
+  { minX: MAYA_HOME_POS.x + 4.8, maxX: MAYA_HOME_POS.x + 9.2, minZ: MAYA_HOME_POS.z + 4.2, maxZ: MAYA_HOME_POS.z + 6.0, height: 1.25, label: 'Maya Kitchen Bar' },
+  // Bridge side guardrails (keeps cars & players on deck over the bay!)
+  { minX: BRIDGE_X_START + 2, maxX: BRIDGE_X_END - 2, minZ: BRIDGE_Z - BRIDGE_HALF_WIDTH - 0.5, maxZ: BRIDGE_Z - BRIDGE_HALF_WIDTH + 0.85, height: 14, label: 'Bridge North Rail' },
+  { minX: BRIDGE_X_START + 2, maxX: BRIDGE_X_END - 2, minZ: BRIDGE_Z + BRIDGE_HALF_WIDTH - 0.85, maxZ: BRIDGE_Z + BRIDGE_HALF_WIDTH + 0.5, height: 14, label: 'Bridge South Rail' },
   // Lighthouse tower
-  { minX: 389, maxX: 401, minZ: 109, maxZ: 121, height: 34, label: 'Lighthouse' },
+  { minX: 390, maxX: 400, minZ: 110, maxZ: 120, height: 34, label: 'Lighthouse' },
 ];
 
 function smoothstep(edge0: number, edge1: number, x: number): number {
@@ -471,8 +574,11 @@ export function waveHeightAt(x: number, z: number, time: number, stormFactor = 0
  * driving grip, footsteps, footprints, tire tracks, dust, and water splashes.
  */
 export function getSurfaceType(x: number, z: number): SurfaceType {
-  // Walk-in interiors
+  // Walk-in interiors (Lucas's Home, Maya's Home, Club Mirage, Palms Diner)
   if (x >= HOUSE_POS.x - 16 && x <= HOUSE_POS.x + 6 && Math.abs(z - HOUSE_POS.z) <= 12) {
+    return 'interior';
+  }
+  if (x >= MAYA_HOME_POS.x - 12 && x <= MAYA_HOME_POS.x + 14 && Math.abs(z - MAYA_HOME_POS.z) <= 12) {
     return 'interior';
   }
   if (x >= 55 && x <= 78 && z >= -148 && z <= -116) {

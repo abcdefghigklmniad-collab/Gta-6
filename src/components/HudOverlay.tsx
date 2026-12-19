@@ -4,9 +4,11 @@ import {
   CloudLightning,
   CloudRain,
   Eye,
+  Grid2x2,
   MapPin,
   Pause,
   Radio,
+  ShieldAlert,
   Star,
   Sun,
   Users,
@@ -14,7 +16,7 @@ import {
   VolumeX,
   X,
 } from 'lucide-react';
-import { HudSnapshot, PROTAGONISTS, RADIO_STATIONS, WEAPON_ORDER, WeaponId, WEAPONS } from '../game/types';
+import { HudSnapshot, PROTAGONISTS, RADIO_STATIONS, WEAPONS } from '../game/types';
 import { FAST_TELEPORT_LOCATIONS } from '../game/worldData';
 import { Minimap } from './Minimap';
 
@@ -28,7 +30,7 @@ interface HudOverlayProps {
   onSkipCutscene: () => void;
   onInteract: () => void;
   onRespawn: () => void;
-  onSelectWeapon: (id: WeaponId) => void;
+  onOpenWeaponWheel: () => void;
   onToggleCamera: () => void;
   onFastTravel: (x: number, z: number, label: string) => void;
 }
@@ -49,7 +51,7 @@ export function HudOverlay({
   onSkipCutscene,
   onInteract,
   onRespawn,
-  onSelectWeapon,
+  onOpenWeaponWheel,
   onToggleCamera,
   onFastTravel,
 }: HudOverlayProps) {
@@ -138,8 +140,37 @@ export function HudOverlay({
     );
   }
 
+  const dmg = hud.vehicleDamageZones;
+  const hasVehDamage =
+    hud.inVehicle &&
+    (dmg.front > 0.05 || dmg.rear > 0.05 || dmg.left > 0.05 || dmg.right > 0.05 || dmg.windows > 0.05);
+  const zoneColor = (val: number) =>
+    val > 0.6 ? '#ef4444' : val > 0.28 ? '#f97316' : val > 0.05 ? '#facc15' : 'rgba(148,163,184,0.28)';
+
+  const showArrestBar =
+    hud.wantedLevel > 0 &&
+    (hud.bustProgress > 0.01 ||
+      Boolean(hud.arrestWarning) ||
+      hud.policeState === 'search' ||
+      hud.policeState === 'arresting');
+
   return (
     <div className="pointer-events-none fixed inset-0 z-20 flex flex-col justify-between safe-area-hud">
+      {/* Fast-Travel Transition Overlay (opaque dark, zero backdrop-blur) */}
+      {hud.travelLabel && (
+        <div className="fixed inset-0 z-50 bg-[#070b11]/95 flex flex-col items-center justify-center gap-3 pointer-events-auto">
+          <div className="text-[10px] uppercase tracking-[0.28em] text-[#fde68a] font-bold">
+            Traveling
+          </div>
+          <div className="font-display text-3xl sm:text-4xl font-bold text-[#f6f3ee] tracking-wide">
+            {hud.travelLabel}
+          </div>
+          <div className="w-40 h-1 bg-white/10 rounded-full overflow-hidden mt-1">
+            <div className="h-full w-2/3 bg-[#f59e0b] rounded-full animate-pulse" />
+          </div>
+        </div>
+      )}
+
       {/* Center Crosshair & Hit Marker when armed on foot */}
       {!hud.inVehicle && hud.weaponId !== 'unarmed' && (
         <div className="fixed left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 pointer-events-none z-10 flex items-center justify-center">
@@ -180,18 +211,60 @@ export function HudOverlay({
           </div>
         </div>
 
-        {/* Center Banner Notification */}
-        {hud.banner && (
-          <div className="hud-panel rounded-lg px-4 py-2 text-center shadow-lg max-w-xs sm:max-w-sm">
-            <div
-              className="font-display text-lg font-bold tracking-wider uppercase leading-tight"
-              style={{ color: hud.banner.color }}
-            >
-              {hud.banner.title}
+        {/* Center Banner Notification & Police Detainment / Search Status */}
+        <div className="flex flex-col items-center gap-1.5">
+          {hud.banner && (
+            <div className="hud-panel rounded-lg px-4 py-2 text-center shadow-lg max-w-xs sm:max-w-sm">
+              <div
+                className="font-display text-lg font-bold tracking-wider uppercase leading-tight"
+                style={{ color: hud.banner.color }}
+              >
+                {hud.banner.title}
+              </div>
+              <div className="text-[11px] text-[#d1dbe6]">{hud.banner.subtitle}</div>
             </div>
-            <div className="text-[11px] text-[#d1dbe6]">{hud.banner.subtitle}</div>
-          </div>
-        )}
+          )}
+          {showArrestBar && (
+            <div
+              className={`hud-panel rounded-lg px-3.5 py-2 min-w-[200px] max-w-xs border ${
+                hud.policeState === 'arresting' || hud.bustProgress > 0.05
+                  ? 'border-[#ef4444]/85'
+                  : 'border-[#f59e0b]/70'
+              }`}
+            >
+              <div className="flex items-center justify-between gap-2 text-[10px] font-bold uppercase tracking-wider">
+                <span
+                  className={`flex items-center gap-1 ${
+                    hud.policeState === 'arresting' || hud.bustProgress > 0.05
+                      ? 'text-[#f87171]'
+                      : 'text-[#fde68a]'
+                  }`}
+                >
+                  <ShieldAlert className="w-3.5 h-3.5" />
+                  {hud.arrestWarning ||
+                    (hud.policeState === 'arresting'
+                      ? 'Detainment — Break Free'
+                      : hud.policeState === 'search'
+                        ? 'SC-PD Searching Area'
+                        : 'Police Closing In')}
+                </span>
+                {hud.bustProgress > 0.01 && (
+                  <span className="font-mono-tabular text-[#fecaca]">
+                    {Math.round(hud.bustProgress * 100)}%
+                  </span>
+                )}
+              </div>
+              {hud.bustProgress > 0.01 && (
+                <div className="mt-1.5 h-1.5 bg-black/70 rounded-full overflow-hidden">
+                  <div
+                    className="h-full bg-[#ef4444] transition-all duration-75"
+                    style={{ width: `${Math.min(100, Math.round(hud.bustProgress * 100))}%` }}
+                  />
+                </div>
+              )}
+            </div>
+          )}
+        </div>
 
         {/* Top-Right: Wanted Stars, Cash, Clock/Weather, Utility Buttons */}
         <div className="flex flex-col items-end gap-1.5">
@@ -350,22 +423,63 @@ export function HudOverlay({
           showTouch ? 'justify-center pb-1' : 'justify-between'
         }`}
       >
-        {/* Interaction Prompt (desktop button) */}
-        {!showTouch && hud.interactPrompt && (
-          <button
-            type="button"
-            onClick={onInteract}
-            className="pointer-events-auto hud-panel px-3.5 py-2 rounded-lg text-xs font-semibold text-[#fde68a] border-[#f59e0b]/60"
-          >
-            E · {hud.interactPrompt}
-          </button>
-        )}
-        {!showTouch && !hud.interactPrompt && <div />}
+        {/* Left bottom: Interaction Prompt OR DualShock 4 prompts */}
+        {!showTouch ? (
+          <div className="flex flex-col items-start gap-1.5">
+            {hud.interactPrompt && (
+              <button
+                type="button"
+                onClick={onInteract}
+                className="pointer-events-auto hud-panel px-3.5 py-2 rounded-lg text-xs font-semibold text-[#fde68a] border-[#f59e0b]/60"
+              >
+                {hud.hasController ? '□ · ' : 'E · '}
+                {hud.interactPrompt}
+              </button>
+            )}
+            {hud.hasController && (
+              <div className="hud-panel rounded-md px-2.5 py-1 flex items-center gap-2.5 text-[10px] font-semibold text-[#cbd5e1] tracking-wide">
+                <span><strong className="text-[#fde68a]">△</strong> {hud.inVehicle ? 'Exit' : 'Enter'}</span>
+                <span><strong className="text-[#fde68a]">□</strong> Use</span>
+                <span><strong className="text-[#fde68a]">L1</strong> Wheel</span>
+                {hud.inVehicle ? (
+                  <>
+                    <span><strong className="text-[#fde68a]">L2</strong> Brake</span>
+                    <span><strong className="text-[#fde68a]">R2</strong> Gas</span>
+                  </>
+                ) : (
+                  <>
+                    <span><strong className="text-[#fde68a]">L2</strong> Aim</span>
+                    <span><strong className="text-[#fde68a]">R2</strong> Fire</span>
+                  </>
+                )}
+              </div>
+            )}
+          </div>
+        ) : null}
 
-        {/* Vehicle Telemetry / Radio OR Active Weapon Arsenal Cluster */}
+        {/* Vehicle Telemetry / Radio OR Active Weapon Wheel Trigger */}
         <div className="flex items-end gap-2.5">
           {hud.inVehicle ? (
             <>
+              {hasVehDamage && (
+                <div
+                  className="hud-panel rounded-lg p-1.5 flex items-center gap-1.5"
+                  title="Vehicle body integrity"
+                >
+                  <svg width="24" height="38" viewBox="0 0 24 38" aria-label="Vehicle damage zones">
+                    {/* Front bumper */}
+                    <rect x="4" y="2" width="16" height="5" rx="2" fill={zoneColor(dmg.front)} />
+                    {/* Left side */}
+                    <rect x="2" y="8" width="4" height="22" rx="1.5" fill={zoneColor(dmg.left)} />
+                    {/* Right side */}
+                    <rect x="18" y="8" width="4" height="22" rx="1.5" fill={zoneColor(dmg.right)} />
+                    {/* Windows / cabin */}
+                    <rect x="7" y="10" width="10" height="18" rx="2" fill={zoneColor(dmg.windows)} />
+                    {/* Rear bumper */}
+                    <rect x="4" y="31" width="16" height="5" rx="2" fill={zoneColor(dmg.rear)} />
+                  </svg>
+                </div>
+              )}
               <button
                 type="button"
                 onClick={onCycleRadio}
@@ -385,41 +499,32 @@ export function HudOverlay({
             </>
           ) : (
             <div className={`flex flex-col items-end gap-1.5 ${showTouch ? 'mb-20' : ''}`}>
-              {/* Quick 1–7 weapon slot switcher */}
-              <div className="pointer-events-auto hidden sm:flex items-center gap-1">
-                {WEAPON_ORDER.map((wid, idx) => {
-                  const w = WEAPONS[wid];
-                  const active = wid === hud.weaponId;
-                  return (
-                    <button
-                      key={wid}
-                      type="button"
-                      onClick={() => onSelectWeapon(wid)}
-                      title={`${idx + 1}: ${w.name}`}
-                      className={`px-2 py-1 rounded text-[10px] font-bold tracking-wider border transition-colors ${
-                        active
-                          ? 'bg-[#f59e0b] text-[#0b1117] border-[#fef3c7]'
-                          : 'hud-panel text-[#cbd5e1] border-white/10 hover:border-white/35'
-                      }`}
+              <button
+                type="button"
+                onClick={onOpenWeaponWheel}
+                title="Open Weapon Wheel (Tab / Q / L1)"
+                className="pointer-events-auto hud-panel rounded-lg px-3 py-1.5 flex items-center gap-2.5 hover:border-[#f59e0b] transition-colors"
+              >
+                <Grid2x2 className="w-4 h-4 text-[#fde68a]" />
+                <div className="flex flex-col items-end leading-tight">
+                  <div className="flex items-baseline gap-2">
+                    <span
+                      className="text-xs font-bold uppercase tracking-wider"
+                      style={{ color: activeWeapon.accent }}
                     >
-                      {w.shortName}
-                    </button>
-                  );
-                })}
-              </div>
-              <div className="hud-panel rounded-lg px-3 py-1.5 flex items-baseline gap-2.5">
-                <span
-                  className="text-xs font-bold uppercase tracking-wider"
-                  style={{ color: activeWeapon.accent }}
-                >
-                  {activeWeapon.name}
-                </span>
-                {activeWeapon.magSize > 0 && (
-                  <span className="font-mono-tabular text-sm font-bold text-[#f6f3ee]">
-                    {hud.reloading ? 'RLD' : `${hud.ammo}/${hud.reserveAmmo}`}
+                      {activeWeapon.name}
+                    </span>
+                    {activeWeapon.magSize > 0 && (
+                      <span className="font-mono-tabular text-sm font-bold text-[#f6f3ee]">
+                        {hud.reloading ? 'RLD' : `${hud.ammo}/${hud.reserveAmmo}`}
+                      </span>
+                    )}
+                  </div>
+                  <span className="text-[9px] font-semibold uppercase tracking-widest text-[#8fa1b5]">
+                    {hud.hasController ? 'L1 · Weapon Wheel' : 'Tab / Q · Wheel'}
                   </span>
-                )}
-              </div>
+                </div>
+              </button>
             </div>
           )}
         </div>

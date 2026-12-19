@@ -1,29 +1,30 @@
-# Solaris Coast — Version 1.1 Release Notes
+# Solaris Coast — Version 1.2 Release Notes
 
-**Version:** `1.1.0` (Build `2`)  
+**Version:** `1.2.0` (Build `3`)  
 **Bundle ID:** `com.solariscoast.game`  
-**Artifact Name:** `SOLARISCOAST-iOS-IPA-v1.1`  
-**IPA File:** `SOLARISCOAST-iOS-IPA-v1.1.ipa`  
+**Artifact Name:** `SolarisCoast-iOS-IPA-v1.2`  
+**IPA File:** `SolarisCoast-iOS-IPA-v1.2.ipa`  
 **Minimum iOS:** iOS 15.0+ (`arm64`) — tuned for **iPhone XR (A12 Bionic / 3 GB RAM)**  
 **Signing Status:** **Unsigned** — must be signed with **KSign** using your `.p12` certificate and `.mobileprovision` profile before installing.
 
-## Major Realism & iPhone XR Performance Overhaul (v1.1)
+## AAA Realism Overhaul (v1.2)
 
-1. **Eliminated ~48 Per-Car Dynamic Lights**: Replaced every vehicle's `SpotLight` and every police car's twin `PointLight`s with **1 shared active-vehicle headlight `SpotLight`** and **1 shared closest-cruiser red/blue strobe `PointLight` pair**, dramatically reducing PBR fragment shader cost on Metal WebGL.
-2. **Sector Streaming, Frustum Culling, Occlusion & 4-Tier LOD (`worldStreaming.ts`)**: 180 m sector streaming, camera frustum culling, 2D skyscraper occlusion culling, 4-tier distance LOD (`0/1/2/culled`), and distance throttling for traffic AI (`> 115 m`) and pedestrian animations (`> 95 m`).
-3. **High-Only Bloom & Adaptive Auto-Quality Governor**: Multi-pass `EffectComposer` + `UnrealBloomPass` now runs on **High** only (off on **Low** and **Medium** — the iPhone XR default). An adaptive governor scales resolution (`0.55×` floor), tightens LOD distance, and disables bloom automatically if rolling FPS drops below `23`.
-4. **Synchronized Wave Water Physics**: GPU animated vertex waves on the ocean surface (`onBeforeCompile`) share the exact `waveHeightAt(x, z, time, storm)` math used by boat buoyancy/pitch/roll, moored harbor sailboats, swimming characters, and expanding water ripple rings.
-5. **Sand, Mud & Surface Physics + Footprints**: Real surface detection (`asphalt`, `sand`, `mud`, `grass`, `water`, `interior`) drives vehicle grip/drag/off-road suspension bounce, sand/mud tire tracks, dust puffs, alternating beach footprints, and surface-specific footsteps + interior acoustic muffling.
-6. **Full Walk-In Interiors & Upgraded Casa Solis**:
-   - **Casa Solis (Our House)**: Open-plan walk-in interior with hardwood flooring, woven rug, glowing TV wall, sofa, kitchen island & stools, bedroom suite, tactical weapon locker, infinity pool, poolside loungers, and driveway fleet.
-   - **Club Mirage** (Sunset Deco Strip): Open east entrance, neon dancefloor, DJ booth, and bar counter.
-   - **Palms Diner** (Palm Suburbs): Checkered tile floor, red vinyl booths, and marble counter.
-7. **Camera Collision Pushback**: Third-person chase camera samples against `STATIC_COLLIDERS` and terrain height so it avoids clipping through walls or hills.
-8. **One-Tap Fast Teleport (`T` key or Pin Icon)**: Jump directly between Our House, Club Mirage, Palms Diner, Downtown, Beach, Airport, Port, Marina Island, Palm Key South, Cypress Bayou, and Pine Ridge.
+1. **51 Real Bundled 3D GLB Models (+34 New CC0-1.0 Files)**: Expanded `/public/models/` with commercial skyscrapers (`skyscraper-b/d/e`), strip shops & awnings (`shop-a/b`, `awning`), suburban villas & planters (`house-b/d/k`, `planter`), industrial warehouses, tanks & chimneys (`warehouse-a/b`, `tank`, `chimney`), road lamps, barriers & highway signs (`lamp-curved/double`, `barrier`, `sign-highway`), oak trees & bushes (`tree-oak`, `bush-large`), and a full 12-piece interior furniture suite (`bed-double`, `kitchen-fridge`, `kitchen-stove`, `kitchen-cabinet`, `table-coffee`, `table-dining`, `chair-modern`, `tv-modern`, `toilet`, `bathtub`, `potted-plant`, `lamp-floor`).
+2. **Single-Source-of-Truth Collision Audit**: Rebuilt `STATIC_COLLIDERS` directly from the same placement tables driving the rendered GLB buildings, shipping containers, Club Mirage, Palms Diner, Lucas's Home, Maya's Home, airport structures, and bridge guardrails. Added height-aware box collision resolution with nearest-face push-out and sub-stepped land vehicle collision detection.
+3. **Overhauled Character Animation**: Displacement-synced walking cadence to eliminate foot sliding, turn banking lean, landing squash compression, slope pitch alignment, resting pose at home, and ADS arm positioning.
+4. **Reworked Police AI & Escalating Arrest System**: Contact alone never triggers an instant arrest. Police now use flanking/intercept steering, last-known-position search mode, radio warning banners, an escalating **Detainment Meter (`0–100%`)**, and a short arrest cutscene before transitioning to `BUSTED`.
+5. **Two Full Character Homes + Map Fast Travel**:
+   - **Lucas's Home · Casa Solis** — Oceanfront villa with living room, kitchen, bedroom, bathroom partition, armory, infinity pool, and driveway fleet.
+   - **Maya's Home · Marina Villa** — Mediterranean/Art-Deco terrace villa with living room, kitchen bar, suite partition, bathroom, plunge pool, and parked vehicles.
+   - Both homes appear prominently on the Pause Map with dedicated house markers and top-of-list Fast Travel entries (plus a smooth opaque fast-travel transition overlay).
+6. **Localized Vehicle Crash Deformation**: Tracks per-zone damage (`front`, `rear`, `left`, `right`, `windows`) with suspension sag, body compression, wheel camber tilt, a compact HUD damage silhouette, and full repair reset at Coastline Customs.
+7. **Original Radial Weapon Wheel UI**: Replaced the permanent desktop weapon slot bar with an on-demand 7-slice radial wheel (`Tab` / `Q` / HUD button / mobile `WPN` / DualShock 4 `L1`) supporting mouse hover/click, touch drag/release, and right-stick selection with zero `backdrop-blur` over WebGL.
+8. **First-Person ADS & DualShock 4 Controller Support**: Weapon-specific zoom FOV in first-person aiming (`cockpit` mode), adjustable `aimSensitivity` & `invertY`, full standard Gamepad API mapping, Settings → Controller remapping/deadzone UI, and automatic hiding of touch controls when a controller is detected.
+9. **Environment Polish**: Coastal wind sway on trees/foliage and pedestrian vehicle-avoidance sidestepping.
 
 ## Known Limitations & Honest Notes
 
-- Built inside a Linux container without macOS/Xcode, so `.ipa` compilation runs on GitHub Actions' `macos-latest` runner. Check the **Actions** tab and **Releases → v1.1** after pushing to verify the live run and exact SHA-256 checksum.
-- **Unsigned build**: Sign and install with **KSign** (`.p12` + `.mobileprovision`).
-- **Recommended iPhone XR settings**: **Medium** graphics preset, **30 FPS (Thermal)** target, **Dynamic Resolution ON**.
-- Physical iPhone XR runtime FPS should be verified on device after installing the signed `.ipa`.
+- Built inside a Linux container without macOS/Xcode, so `.ipa` compilation runs on GitHub Actions' `macos-latest` runner. After pushing to GitHub, inspect the **Actions** tab and **Releases → v1.2** for the live build status, file size, and verified SHA-256 checksum.
+- **Unsigned build**: Must be signed and installed via **KSign** (`.p12` + `.mobileprovision`).
+- **Physical device testing required**: Physical iPhone XR frame rates, thermal behavior, and Bluetooth DualShock 4 pairing/mapping inside iOS WebView could not be tested inside the Linux container and should be verified directly on device.
+- **Recommended iPhone XR settings**: **Medium** graphics preset (bloom disabled), **30 FPS (Thermal)** target, **Dynamic Resolution ON**.
