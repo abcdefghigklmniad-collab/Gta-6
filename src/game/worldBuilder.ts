@@ -16,6 +16,12 @@ import {
 } from './worldData';
 import { TextureBundle } from './textures';
 import { buildAircraftProp, buildAlligator, buildDeer, buildSeagull } from './models';
+import {
+  clonePackagedModel,
+  loadPackagedModel,
+  normalizeToHeight,
+  upgradePropMaterials,
+} from './gltfLoader';
 
 export interface TrafficLightNode {
   x: number;
@@ -54,6 +60,7 @@ export interface WorldHandles {
   hemiLight: THREE.HemisphereLight;
   rimLight: THREE.DirectionalLight;
   clouds: THREE.Group;
+  bobbingProps: { mesh: THREE.Object3D; baseY: number; phase: number }[];
 }
 
 export function buildCoastalWorld(
@@ -937,6 +944,165 @@ export function buildCoastalWorld(
   rainPoints.frustumCulled = false;
   scene.add(rainPoints);
 
+  const bobbingProps: { mesh: THREE.Object3D; baseY: number; phase: number }[] = [];
+
+  // Hydrate real bundled CC0 .glb models asynchronously (zero external URLs, 100% offline!)
+  void (async () => {
+    const [skyA, skyC, houseA, houseF, sail, palmT, palmB, pine, rock, sofa, lounger] =
+      await Promise.all([
+        loadPackagedModel('skyscraperA'),
+        loadPackagedModel('skyscraperC'),
+        loadPackagedModel('houseA'),
+        loadPackagedModel('houseF'),
+        loadPackagedModel('sailboat'),
+        loadPackagedModel('palmTall'),
+        loadPackagedModel('palmBend'),
+        loadPackagedModel('pineTree'),
+        loadPackagedModel('rockLarge'),
+        loadPackagedModel('sofaCorner'),
+        loadPackagedModel('poolLounger'),
+      ]);
+
+    // Real GLB Downtown Accent Towers flanking the skyline
+    const extraTowers: [number, number, number, boolean, number][] = [
+      [-115, -78, 56, true, 0],
+      [-40, -146, 62, false, Math.PI / 2],
+      [28, -90, 50, true, Math.PI],
+      [34, 38, 44, false, -Math.PI / 2],
+    ];
+    for (const [tx, tz, th, useA, yaw] of extraTowers) {
+      const entry = useA ? skyA : skyC;
+      if (!entry) continue;
+      const towerMesh = clonePackagedModel(entry);
+      normalizeToHeight(towerMesh, th);
+      upgradePropMaterials(towerMesh, { roughness: 0.28, metalness: 0.55, envMapIntensity: 1.45 });
+      towerMesh.position.set(tx, Math.max(1.2, groundHeightAt(tx, tz)), tz);
+      towerMesh.rotation.y = yaw;
+      scene.add(towerMesh);
+    }
+
+    // Real GLB Suburban Villas in Palm Suburbs & Casa Solis Estates
+    const villaSpots: [number, number, number, boolean, number][] = [
+      [-262, -118, 9.5, true, Math.PI / 2],
+      [-262, 54, 10.2, false, -Math.PI / 2],
+      [-355, -24, 9.2, true, 0],
+      [-355, -72, 10.0, false, Math.PI],
+      [-168, -104, 8.8, true, Math.PI / 2],
+      [-212, 48, 9.0, false, -Math.PI / 2],
+    ];
+    for (const [vx, vz, vh, useA, yaw] of villaSpots) {
+      const entry = useA ? houseA : houseF;
+      if (!entry) continue;
+      const villa = clonePackagedModel(entry);
+      normalizeToHeight(villa, vh);
+      upgradePropMaterials(villa, { roughness: 0.72, metalness: 0.08 });
+      villa.position.set(vx, Math.max(1.2, groundHeightAt(vx, vz)), vz);
+      villa.rotation.y = yaw;
+      scene.add(villa);
+    }
+
+    // Real GLB Sailboats moored in Solis Bay & Marina Island Harbor
+    const sailSpots: [number, number, number][] = [
+      [198, -32, 0.3],
+      [226, -78, 1.8],
+      [268, 128, -0.5],
+      [485, 88, 2.1],
+      [255, 222, 0.8],
+      [182, 152, -1.2],
+    ];
+    if (sail) {
+      sailSpots.forEach(([sx, sz, yaw], i) => {
+        const boat = clonePackagedModel(sail);
+        normalizeToHeight(boat, 9.5);
+        upgradePropMaterials(boat, { roughness: 0.42, metalness: 0.12 });
+        const by = WATER_Y - 0.15;
+        boat.position.set(sx, by, sz);
+        boat.rotation.y = yaw;
+        scene.add(boat);
+        bobbingProps.push({ mesh: boat, baseY: by, phase: i * 1.4 });
+      });
+    }
+
+    // Real GLB Furniture inside Casa Solis patio & poolside
+    const casaBaseY = Math.max(1.2, groundHeightAt(HOUSE_POS.x, HOUSE_POS.z));
+    if (sofa) {
+      const sMesh = clonePackagedModel(sofa);
+      normalizeToHeight(sMesh, 1.15);
+      upgradePropMaterials(sMesh, { roughness: 0.82, metalness: 0.04 });
+      sMesh.position.set(HOUSE_POS.x + 2.5, casaBaseY + 0.28, HOUSE_POS.z + 2.2);
+      sMesh.rotation.y = Math.PI / 2;
+      scene.add(sMesh);
+    }
+    if (lounger) {
+      for (let i = 0; i < 3; i++) {
+        const lMesh = clonePackagedModel(lounger);
+        normalizeToHeight(lMesh, 0.92);
+        upgradePropMaterials(lMesh, { roughness: 0.65, metalness: 0.08 });
+        lMesh.position.set(HOUSE_POS.x + 16.5, casaBaseY + 0.28, HOUSE_POS.z - 6.5 + i * 3.4);
+        lMesh.rotation.y = -Math.PI / 2;
+        scene.add(lMesh);
+      }
+    }
+
+    // Real GLB Detailed Palm Trees along Sunset Strip, Beach, Casa Solis & Islands
+    const heroPalms: [number, number, number][] = [
+      [HOUSE_POS.x + 24, HOUSE_POS.z - 12, 11.5],
+      [HOUSE_POS.x + 24, HOUSE_POS.z + 12, 10.8],
+      [118, -18, 12.2],
+      [118, -56, 11.6],
+      [118, 52, 12.0],
+      [118, 110, 11.2],
+      [330, 8, 11.4],
+      [375, -18, 12.4],
+      [378, 255, 12.0],
+      [410, 292, 11.8],
+    ];
+    heroPalms.forEach(([px, pz, ph], i) => {
+      const entry = i % 2 === 0 ? palmT : palmB;
+      if (!entry) return;
+      const pMesh = clonePackagedModel(entry);
+      normalizeToHeight(pMesh, ph);
+      upgradePropMaterials(pMesh, { roughness: 0.78, metalness: 0.02 });
+      pMesh.position.set(px, groundHeightAt(px, pz), pz);
+      pMesh.rotation.y = i * 1.3;
+      scene.add(pMesh);
+    });
+
+    // Real GLB Pines at Canyon Bluffs / Pine Ridge & Coastal Rocks along shoreline
+    if (pine) {
+      for (let i = 0; i < 18; i++) {
+        const px = -230 - (i % 6) * 28;
+        const pz = -265 - Math.floor(i / 6) * 30;
+        const pMesh = clonePackagedModel(pine);
+        normalizeToHeight(pMesh, 11.5 + (i % 4) * 2.2);
+        upgradePropMaterials(pMesh, { roughness: 0.85, metalness: 0.02 });
+        pMesh.position.set(px, groundHeightAt(px, pz), pz);
+        pMesh.rotation.y = i * 0.9;
+        scene.add(pMesh);
+      }
+    }
+    if (rock) {
+      const rockSpots: [number, number, number][] = [
+        [152, -165, 3.8],
+        [156, -42, 3.2],
+        [158, 92, 4.1],
+        [285, -72, 4.5],
+        [432, 45, 5.0],
+        [-385, -245, 6.2],
+        [-425, -310, 7.0],
+        [330, 320, 4.2],
+      ];
+      rockSpots.forEach(([rx, rz, rh], i) => {
+        const rMesh = clonePackagedModel(rock);
+        normalizeToHeight(rMesh, rh);
+        upgradePropMaterials(rMesh, { roughness: 0.92, metalness: 0.04 });
+        rMesh.position.set(rx, Math.max(-0.5, groundHeightAt(rx, rz)), rz);
+        rMesh.rotation.y = i * 1.7;
+        scene.add(rMesh);
+      });
+    }
+  })();
+
   return {
     skyMat,
     oceanMesh,
@@ -955,5 +1121,6 @@ export function buildCoastalWorld(
     hemiLight,
     rimLight,
     clouds,
+    bobbingProps,
   };
 }

@@ -31,11 +31,19 @@ import { SolarisAudio } from './audio';
 import {
   buildCharacterModel,
   buildVehicleModel,
+  hydrateVehicleWithGlb,
   applyCharacterStyle,
   setCharacterExpression,
   CharacterRig,
   VehicleRig,
 } from './models';
+import {
+  clonePackagedModel,
+  LoadedGlbEntry,
+  loadPackagedModel,
+  normalizeToHeight,
+  PackagedModelKey,
+} from './gltfLoader';
 import { buildCoastalWorld, WorldHandles } from './worldBuilder';
 import {
   getDistrictAt,
@@ -135,6 +143,8 @@ interface PedEntity {
   ragTimer: number;
   homeX: number;
   homeZ: number;
+  skelMixer?: THREE.AnimationMixer;
+  skelRoot?: THREE.Group;
 }
 
 interface TracerFX {
@@ -261,6 +271,8 @@ export class SolarisEngine {
   private camLook = new THREE.Vector3(80, 6, -20);
   private cameraShake = 0;
   private hitstopTimer = 0;
+  private cameraMode: 'chase' | 'cockpit' = 'chase';
+  private glbCache: Partial<Record<PackagedModelKey, LoadedGlbEntry>> = {};
 
   // World entities
   private vehicles: VehicleEntity[] = [];
@@ -572,6 +584,9 @@ export class SolarisEngine {
     // Equip starting 3D weapon mesh
     this.syncEquippedWeaponMesh();
 
+    // Hydrate real bundled CC0 / CC-BY GLB vehicles & skeletal animated pedestrians asynchronously
+    void this.hydratePackagedGlbActors();
+
     // Pooled Spark & Smoke Particles (36 reusable sprites)
     for (let i = 0; i < 36; i++) {
       const mat = new THREE.SpriteMaterial({
@@ -868,10 +883,11 @@ export class SolarisEngine {
       if (e.code === 'Digit5') this.selectWeapon('rifle');
       if (e.code === 'Digit6') this.selectWeapon('sniper');
       if (e.code === 'Digit7') this.selectWeapon('rpg');
-      if (e.code === 'Tab' || e.code === 'KeyV') {
+      if (e.code === 'Tab') {
         e.preventDefault();
         this.switchProtagonist(this.protagonist === 'lucas' ? 'maya' : 'lucas');
       }
+      if (e.code === 'KeyV') this.toggleCameraMode();
       if (e.code === 'KeyC') this.isCrouching = !this.isCrouching;
       if (e.code === 'Space') this.jumpBufferTimer = 0.16;
     } else if (this.mode === 'cutscene' && (e.code === 'Space' || e.code === 'Enter')) {
@@ -1405,8 +1421,79 @@ export class SolarisEngine {
       indicator: 'off',
     });
     if (!this.ownedVehicles.includes(kind)) this.ownedVehicles.push(kind);
+    const glbKey = this.vehicleGlbKey(kind);
+    const entry = glbKey ? this.glbCache[glbKey] : undefined;
+    if (entry) {
+      hydrateVehicleWithGlb(rig, kind, VEHICLE_SPECS[kind].length, entry);
+    }
     this.audio.playChime('cash');
     this.emitHud();
+  }
+
+  public toggleCameraMode(): void {
+    this.cameraMode = this.cameraMode === 'chase' ? 'cockpit' : 'chase';
+    this.audio.playChime('ui');
+    this.showBanner(
+      this.cameraMode === 'cockpit' ? 'Cockpit / First-Person' : 'Third-Person Chase',
+      'Press V or Eye Icon to Switch',
+      '#38bdf8',
+    );
+    this.emitHud();
+  }
+
+  private vehicleGlbKey(kind: VehicleKind): PackagedModelKey | null {
+    if (kind === 'sports') return 'sports';
+    if (kind === 'suv') return 'suv';
+    if (kind === 'truck') return 'truck';
+    if (kind === 'police') return 'police';
+    if (kind === 'boat') return 'boat';
+    return null;
+  }
+
+  private async hydratePackagedGlbActors(): Promise<void> {
+    const keys: PackagedModelKey[] = ['sports', 'suv', 'truck', 'police', 'boat', 'humanWalk'];
+    const loaded = await Promise.all(keys.map(async (k) => [k, await loadPackagedModel(k)] as const));
+    if (this.disposed) return;
+
+    for (const [k, entry] of loaded) {
+      if (entry) this.glbCache[k] = entry;
+    }
+
+    // Upgrade vehicles to real glossy clearcoat GLB models (preserving wheels, lights, sirens & contact shadow)
+    for (const v of this.vehicles) {
+      if (v.isPoliceChopper) continue;
+      const key = this.vehicleGlbKey(v.kind);
+      const entry = key ? this.glbCache[key] : undefined;
+      if (entry) {
+        hydrateVehicleWithGlb(v.rig, v.kind, VEHICLE_SPECS[v.kind].length, entry);
+      }
+    }
+
+    // Upgrade every 3rd pedestrian to a real rigged & animated skeletal human (CesiumMan CC-BY 4.0)
+    const humanEntry = this.glbCache.humanWalk;
+    if (humanEntry && humanEntry.animations.length > 0) {
+      this.peds.forEach((ped, idx) => {
+        if (idx % 3 !== 0) return;
+        const skel = clonePackagedModel(humanEntry, true);
+        normalizeToHeight(skel, 1.78);
+        // Hide procedural body limbs inside the same group while keeping ragdoll & shadow intact
+        ped.rig.torso.visible = false;
+        ped.rig.head.visible = false;
+        ped.rig.hairGroup.visible = false;
+        ped.rig.glassesGroup.visible = false;
+        ped.rig.leftArm.visible = false;
+        ped.rig.rightArm.visible = false;
+        ped.rig.leftLeg.visible = false;
+        ped.rig.rightLeg.visible = false;
+        ped.rig.group.add(skel);
+        const mixer = new THREE.AnimationMixer(skel);
+        const action = mixer.clipAction(humanEntry.animations[0]);
+        action.timeScale = 0.8 + (idx % 3) * 0.14;
+        action.play();
+        ped.skelMixer = mixer;
+        ped.skelRoot = skel;
+      });
+    }
   }
 
   public triggerHorn(): void {
@@ -1862,6 +1949,12 @@ export class SolarisEngine {
     // Always animate world life on title & playing
     this.updateAtmosphere(dt);
     this.updateWildlife(dt);
+    // Gently bob moored GLB harbor sailboats on the coastal swell
+    for (const bp of this.world.bobbingProps) {
+      bp.mesh.position.y = bp.baseY + Math.sin(this.elapsed * 1.45 + bp.phase) * 0.16;
+      bp.mesh.rotation.z = Math.sin(this.elapsed * 1.1 + bp.phase) * 0.045;
+      bp.mesh.rotation.x = Math.cos(this.elapsed * 0.9 + bp.phase) * 0.025;
+    }
     this.updateTrafficLights(dt);
     this.world.lighthouseBeam.rotation.y += dt * 0.65;
     this.world.clouds.position.x = Math.sin(this.elapsed * 0.01) * 45;
@@ -2685,10 +2778,14 @@ export class SolarisEngine {
       const sw = Math.sin(p.phase) * 0.52;
       p.rig.group.position.set(p.x, p.y, p.z);
       p.rig.group.rotation.set(0, p.yaw, 0);
-      p.rig.leftLeg.rotation.x = sw;
-      p.rig.rightLeg.rotation.x = -sw;
-      p.rig.leftArm.rotation.x = -sw * 0.7;
-      p.rig.rightArm.rotation.x = sw * 0.7;
+      if (p.skelMixer) {
+        p.skelMixer.update(dt * (p.fleeTimer > 0 ? 1.85 : 1.0));
+      } else {
+        p.rig.leftLeg.rotation.x = sw;
+        p.rig.rightLeg.rotation.x = -sw;
+        p.rig.leftArm.rotation.x = -sw * 0.7;
+        p.rig.rightArm.rotation.x = sw * 0.7;
+      }
     }
   }
 
@@ -2921,6 +3018,42 @@ export class SolarisEngine {
 
   private updateCamera(dt: number, speedNorm: number): void {
     const aiming = !this.activeVehicle && (this.isAiming || this.mobileInput.aim);
+
+    // Interior / Cockpit & First-Person camera mode (toggle with V or Eye icon)
+    if (this.cameraMode === 'cockpit' && !aiming) {
+      if (this.activeVehicle) {
+        const v = this.activeVehicle;
+        const eyeY = v.kind === 'helicopter' ? v.y + 1.65 : v.kind === 'boat' ? v.y + 1.6 : v.kind === 'motorcycle' ? v.y + 1.38 : v.y + 1.24;
+        const fwdOffset = v.kind === 'boat' ? 0.8 : v.kind === 'helicopter' ? 1.2 : 0.42;
+        const cx = v.x + Math.sin(v.yaw) * fwdOffset;
+        const cz = v.z + Math.cos(v.yaw) * fwdOffset;
+        this.camera.position.set(cx, eyeY, cz);
+        const lookDist = 30;
+        const lx = v.x + Math.sin(v.yaw) * lookDist;
+        const lz = v.z + Math.cos(v.yaw) * lookDist;
+        this.camera.lookAt(lx, eyeY - 0.55 - v.pitch * 8, lz);
+        this.playerRig.group.visible = false;
+      } else {
+        const eyeY = this.py + (this.isCrouching ? 1.22 : 1.68);
+        this.camera.position.set(this.px, eyeY, this.pz);
+        const lookX = this.px - Math.sin(this.camYaw) * Math.cos(this.camPitch) * 20;
+        const lookY = eyeY - Math.sin(this.camPitch) * 20;
+        const lookZ = this.pz - Math.cos(this.camYaw) * Math.cos(this.camPitch) * 20;
+        this.camera.lookAt(lookX, lookY, lookZ);
+        this.playerRig.group.visible = false;
+      }
+      const targetFov = this.activeVehicle ? 68 + speedNorm * 12 : 66;
+      if (Math.abs(this.camera.fov - targetFov) > 0.1) {
+        this.camera.fov = THREE.MathUtils.damp(this.camera.fov, targetFov, 7, dt);
+        this.camera.updateProjectionMatrix();
+      }
+      return;
+    }
+
+    if (!this.activeVehicle && !this.playerRig.group.visible) {
+      this.playerRig.group.visible = true;
+    }
+
     const dist = this.activeVehicle ? (this.activeVehicle.kind === 'helicopter' ? 17 : 10.5 + speedNorm * 2.8) : aiming ? 3.8 : 6.8;
     const height = this.activeVehicle ? (this.activeVehicle.kind === 'helicopter' ? 7.2 : 3.9) : aiming ? 2.05 : 2.9;
 
@@ -3089,6 +3222,7 @@ export class SolarisEngine {
       },
       hitMarkerTimer: this.hitMarkerTimer,
       killCount: this.killCount,
+      cameraMode: this.cameraMode,
     });
   }
 

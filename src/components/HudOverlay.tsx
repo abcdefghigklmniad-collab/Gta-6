@@ -2,6 +2,7 @@ import {
   CloudFog,
   CloudLightning,
   CloudRain,
+  Eye,
   Pause,
   Radio,
   Star,
@@ -24,6 +25,7 @@ interface HudOverlayProps {
   onInteract: () => void;
   onRespawn: () => void;
   onSelectWeapon: (id: WeaponId) => void;
+  onToggleCamera: () => void;
 }
 
 function formatClock(hours: number): string {
@@ -43,6 +45,7 @@ export function HudOverlay({
   onInteract,
   onRespawn,
   onSelectWeapon,
+  onToggleCamera,
 }: HudOverlayProps) {
   const activeWeapon = WEAPONS[hud.weaponId];
   const radioInfo = RADIO_STATIONS.find((s) => s.id === hud.radioStation) ?? RADIO_STATIONS[0];
@@ -177,6 +180,17 @@ export function HudOverlay({
               <WeatherIcon className="w-3.5 h-3.5 text-[#fde68a]" />
               <span>{formatClock(hud.timeOfDay)}</span>
             </div>
+            <button
+              type="button"
+              onClick={onToggleCamera}
+              aria-label="Toggle camera view"
+              title={`Camera: ${hud.cameraMode === 'cockpit' ? 'Interior / First-Person' : 'Third-Person'} (V)`}
+              className={`hud-panel w-8 h-8 rounded-md flex items-center justify-center hover:border-[#f59e0b] ${
+                hud.cameraMode === 'cockpit' ? 'text-[#0b1117] bg-[#f59e0b]' : 'text-[#e6edf5]'
+              }`}
+            >
+              <Eye className="w-4 h-4" />
+            </button>
             <button
               type="button"
               onClick={onSwitchChar}

@@ -88,6 +88,7 @@ export default function App() {
           onInteract={() => engineRef.current?.triggerInteract()}
           onRespawn={() => engineRef.current?.respawnAfterFail()}
           onSelectWeapon={(id) => engineRef.current?.selectWeapon(id)}
+          onToggleCamera={() => engineRef.current?.toggleCameraMode()}
         />
       )}
 

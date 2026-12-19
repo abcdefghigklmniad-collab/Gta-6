@@ -1,58 +1,50 @@
-# Solaris Coast — iOS (.ipa) Build & KSign Guide
+# Solaris Coast v1.0 — iOS (.ipa) Build & KSign Guide
 
-> **Note:** This web development container runs Linux without macOS, Xcode, the iOS SDK, or Apple code-signing certificates, so it **cannot directly compile or sign a native `.ipa` binary**. The complete, playable web source project (`src/`, `dist/`) is ready to run immediately and can be packaged into a genuine iOS `.ipa` using Capacitor on macOS or a cloud macOS CI runner (such as GitHub Actions `macos-latest`).
+> **Honest Build Note:** This development container runs Linux without macOS, Xcode, the iOS SDK, or Apple signing certificates, so it **cannot compile or sign an `.ipa` locally**. Instead, the included GitHub Actions macOS workflow (**`.github/workflows/build-ios-ipa.yml`**) compiles the real `arm64` iOS app on `macos-latest`, runs strict packaging/integrity checks, computes its SHA-256 digest, and publishes the **unsigned `.ipa`** both as a workflow artifact and as a direct-download **GitHub Release**.
 
-## Option 1 — Instant Mobile Play on iPhone XR (Safari PWA)
+## Why the Previous `957 KB` Artifact Failed on iPhone
 
-1. Open the deployed Solaris Coast URL in Safari on your iPhone XR.
-2. Tap **Share → Add to Home Screen**.
-3. Launch from the Home Screen for a full-screen, notch-safe, touch-controlled experience.
-4. Recommended Settings on iPhone XR (A12 Bionic / 3 GB RAM): **Medium** graphics preset, **30 FPS (Thermal)** target, **Dynamic Resolution Scaling ON**.
+1. **GitHub Actions Artifacts vs. iPhone Safari**: Workflow artifacts are auth-gated double-ZIP streams that iOS Safari often fails to download. Version 1.0 publishes the **raw unwrapped `SolarisCoast-iOS-IPA-v1.0.ipa`** directly under **Releases → `v1.0`** so iPhone Safari downloads it cleanly with one tap.
+2. **Bundled Assets Now Included**: The prior build contained only procedural TypeScript code (~1 MB zipped). Version 1.0 bundles **19 real CC0-1.0 / CC-BY-4.0 `.glb` 3D models**, **4 texture colormaps**, and a **1024×1024 opaque iOS AppIcon** inside `Payload/App.app/public/`.
 
-## Option 2 — Automated Unsigned `.ipa` via GitHub Actions (No Mac Required)
+## Option 1 — Download & Install Unsigned `.ipa` via KSign (Recommended)
 
-This repository includes a ready-to-run macOS workflow at **`.github/workflows/build-ios-ipa.yml`**.
+1. Sync/push this project to your GitHub repository (make sure Actions is enabled and **Settings → Actions → General → Workflow permissions** allows **Read and write permissions** so the Release uploads automatically).
+2. Open the **Actions** tab and run **Build iOS IPA v1.0 (Unsigned for KSign)** (or push to `main`).
+3. When it turns green, open the run summary to inspect the verified file size, `arm64` Mach-O check, bundled GLB count, and SHA-256 checksum.
+4. **On your iPhone XR**, open your repository's **Releases → v1.0** page (NOT the Actions Artifacts zip!) and tap **`SolarisCoast-iOS-IPA-v1.0.ipa`** to download directly.
+   - *(Desktop alternative)*: Download the **`SolarisCoast-iOS-IPA-v1.0`** artifact from the Actions tab and unzip it to get `SolarisCoast-iOS-IPA-v1.0.ipa`, `SolarisCoast-iOS-IPA-v1.0.ipa.sha256`, and `BUILD_INFO.txt`.
+5. *(Optional checksum check)* On Mac/Linux: `shasum -a 256 -c SolarisCoast-iOS-IPA-v1.0.ipa.sha256`
+6. Open **KSign** on your iPhone XR → import `SolarisCoast-iOS-IPA-v1.0.ipa` → sign using your `.p12` certificate + `.mobileprovision` profile → tap **Install**.
+7. Recommended iPhone XR settings (A12 Bionic / 3 GB RAM): **Medium** graphics preset, **30 FPS (Thermal)** target, **Dynamic Resolution ON**.
 
-1. Export/push this project to your own GitHub repository.
-2. Open the **Actions** tab on GitHub and select **Build Solaris Coast iOS IPA**.
-3. Click **Run workflow** (or push to `main`).
-4. On the `macos-latest` runner, GitHub automatically runs `npm install`, `npm run build`, initializes/syncs Capacitor iOS (`com.solariscoast.game`), compiles an unsigned `arm64` `.app`, and packages **`SolarisCoast.ipa`**.
-5. Download the **`SolarisCoast-iOS-IPA`** workflow artifact, unzip it to get `SolarisCoast.ipa`, transfer it to your iPhone XR, and sign/install it with **KSign** using your certificate and provisioning profile.
-
-## Option 3 — Build an Actual `.ipa` Locally via Capacitor + Xcode (for KSign)
-
-On a Mac with Xcode 15+ installed:
+## Option 2 — Build Locally on a Mac (Xcode 15+)
 
 ```bash
-npm install
-npm run build
+npm install --legacy-peer-deps
+npx vite build
 
-npm install @capacitor/core @capacitor/cli @capacitor/ios
-npx cap init "Solaris Coast" "com.solariscoast.game" --web-dir dist
+npm install --legacy-peer-deps @capacitor/core@6 @capacitor/cli@6 @capacitor/ios@6
 npx cap add ios
 npx cap sync ios
-npx cap open ios
+# Optional: copy public/app-icon.png into AppIcon.appiconset before archiving
+cd ios/App
+xcodebuild -workspace App.xcworkspace -scheme App -configuration Release \
+  -sdk iphoneos -destination "generic/platform=iOS" -derivedDataPath "$PWD/DerivedData" \
+  ARCHS=arm64 ONLY_ACTIVE_ARCH=NO CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO \
+  CODE_SIGN_IDENTITY="" IPHONEOS_DEPLOYMENT_TARGET=15.0 clean build
+cd ../..
+mkdir -p Payload
+cp -R ios/App/DerivedData/Build/Products/Release-iphoneos/App.app Payload/
+zip -qry SolarisCoast-iOS-IPA-v1.0.ipa Payload
+shasum -a 256 SolarisCoast-iOS-IPA-v1.0.ipa > SolarisCoast-iOS-IPA-v1.0.ipa.sha256
 ```
 
-In Xcode:
-1. Select the **App** target → set Deployment Target to **iOS 15.0+**.
-2. Choose **Any iOS Device (arm64)**.
-3. **Product → Archive** (or build unsigned `.app` via `xcodebuild -scheme App -configuration Release -sdk iphoneos CODE_SIGNING_ALLOWED=NO`).
-4. Package the unsigned `.app` into an `.ipa`:
-   ```bash
-   mkdir -p Payload
-   cp -r build/Release-iphoneos/App.app Payload/
-   zip -r SolarisCoast.ipa Payload
-   ```
-5. Transfer `SolarisCoast.ipa` to your iPhone XR, open **KSign**, import your signing certificate + provisioning profile (`.p12` + `.mobileprovision`), sign `SolarisCoast.ipa`, and install.
+## Option 3 — Instant Play in iPhone Safari (PWA)
 
-## Verified CC0 3D Asset Libraries (Optional GLB Drop-In)
+1. Open the deployed Solaris Coast URL in Safari on your iPhone XR.
+2. Tap **Share → Add to Home Screen** (uses `public/manifest.json` and `public/app-icon.png`).
 
-Out of the box, all 3D models, PBR textures, coastal sunset reflections, sky/ocean shaders, vehicles, characters, wildlife, and Web Audio radio/SFX synthesizers are **100% original procedural assets generated in code** (zero broken links or copyrighted assets).
+## Assets & Attribution
 
-To swap in external CC0 `.glb`/`.gltf` models for cars, buildings, or NPCs, download legally licensed public-domain files into `public/models/` and load them through the included helper **`src/game/gltfLoader.ts`** (`loadOptionalGlb('/models/car.glb', 1.4)`):
-
-- **Poly Pizza** (`https://poly.pizza`) — filter by **CC0 / Public Domain** for lightweight low-poly vehicles, buildings, props, and NPCs.
-- **Quaternius** (`https://quaternius.com`) — free CC0 rigged characters, modular city buildings, vehicles, and nature packs in `.glb`/`.gltf`.
-- **Kenney** (`https://kenney.nl/assets`) — free CC0 3D City, Car, Character, and Waterfront kits optimized for mobile performance.
-
+All 19 bundled `.glb` models, 4 colormaps, source URLs, and licenses (`CC0-1.0` / `CC-BY-4.0`) are documented in **`ASSET_MANIFEST.md`**.

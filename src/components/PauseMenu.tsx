@@ -123,7 +123,7 @@ export function PauseMenu({
     // Airport runway
     const [rwX, rwY] = toPx(-128, -328);
     ctx.fillStyle = '#475569';
-    ctx.fillRect(rwX, rwY, (255 / 960) * w, (26 / 800) * h);
+    ctx.fillRect(rwX, rwY, (255 / 1180) * w, (26 / 1040) * h);
 
     // Roads
     ctx.strokeStyle = '#94a3b8';

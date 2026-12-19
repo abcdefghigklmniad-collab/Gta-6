@@ -7,6 +7,11 @@ import {
   VehicleStyle,
   WeaponId,
 } from './types';
+import {
+  clonePackagedModel,
+  LoadedGlbEntry,
+  normalizeVehicleToLength,
+} from './gltfLoader';
 
 export interface VehicleRig {
   group: THREE.Group;
@@ -597,6 +602,54 @@ export function buildVehicleModel(
     searchLightCone,
     contactShadow,
   };
+}
+
+/**
+ * Replaces a procedural vehicle's body and wheels with a real bundled CC0 GLB model
+ * while preserving working dynamic headlights, police sirens/lightbars, and contact shadows.
+ */
+export function hydrateVehicleWithGlb(
+  rig: VehicleRig,
+  kind: VehicleKind,
+  targetLength: number,
+  entry: LoadedGlbEntry,
+): void {
+  if (kind === 'helicopter' || kind === 'motorcycle') return;
+
+  const glb = clonePackagedModel(entry);
+  const { wheels, frontWheelPivots, paintMaterials } = normalizeVehicleToLength(glb, targetLength);
+
+  // Preserve dynamic SpotLight and police strobe lights attached to bodyGroup
+  const keepNodes: THREE.Object3D[] = [];
+  if (rig.headlightBeam) {
+    keepNodes.push(rig.headlightBeam, rig.headlightBeam.target);
+  }
+  if (rig.policeSpotRed) keepNodes.push(rig.policeSpotRed);
+  if (rig.policeSpotBlue) keepNodes.push(rig.policeSpotBlue);
+
+  // Remove old procedural wheels attached directly to rig.group (keep contactShadow & bodyGroup)
+  const toRemove: THREE.Object3D[] = [];
+  for (const child of rig.group.children) {
+    if (child !== rig.bodyGroup && child !== rig.contactShadow) {
+      toRemove.push(child);
+    }
+  }
+  toRemove.forEach((c) => rig.group.remove(c));
+
+  // Clear old procedural body meshes and mount GLB + preserved lights
+  rig.bodyGroup.clear();
+  rig.bodyGroup.add(glb);
+  keepNodes.forEach((n) => rig.bodyGroup.add(n));
+
+  // Update wheel & steering arrays so physics spins and steers the GLB wheels
+  rig.wheels.length = 0;
+  rig.wheels.push(...wheels);
+  rig.frontWheelPivots.length = 0;
+  rig.frontWheelPivots.push(...frontWheelPivots);
+  if (paintMaterials.length > 0 && kind !== 'police' && kind !== 'boat') {
+    rig.paintMaterials.length = 0;
+    rig.paintMaterials.push(...paintMaterials);
+  }
 }
 
 function makeFaceTexture(skinColor: string, expression: 'calm' | 'intense' | 'smile'): THREE.CanvasTexture {

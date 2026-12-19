@@ -512,4 +512,5 @@ export interface HudSnapshot {
   weaponStats: Record<WeaponId, { mag: number; reserve: number }>;
   hitMarkerTimer: number;
   killCount: number;
+  cameraMode: 'chase' | 'cockpit';
 }

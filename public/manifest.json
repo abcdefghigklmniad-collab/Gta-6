@@ -1,0 +1,18 @@
+{
+  "name": "Solaris Coast",
+  "short_name": "Solaris Coast",
+  "description": "Open-world coastal crime-action 3D game tuned for Apple iPhone XR.",
+  "start_url": "/",
+  "display": "fullscreen",
+  "orientation": "landscape",
+  "background_color": "#0b1117",
+  "theme_color": "#0b1117",
+  "icons": [
+    {
+      "src": "/app-icon.png",
+      "sizes": "1024x1024",
+      "type": "image/png",
+      "purpose": "any maskable"
+    }
+  ]
+}
