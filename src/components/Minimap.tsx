@@ -36,15 +36,15 @@ export function Minimap({ playerPos, blips, onOpenMap }: MinimapProps) {
       r + (wz - playerPos.z) * scale,
     ];
 
-    // Mainland silhouette
-    const [mlX, mlY] = toPx(-440, -415);
-    const [mlX2, mlY2] = toPx(152, 265);
+    // Mainland silhouette (expanded 1.5km coastal state)
+    const [mlX, mlY] = toPx(-560, -520);
+    const [mlX2, mlY2] = toPx(152, 445);
     ctx.fillStyle = '#2d3b32';
     ctx.fillRect(mlX, mlY, mlX2 - mlX, mlY2 - mlY);
 
     // Sandy beach band
-    const [bX, bY] = toPx(118, -320);
-    const [bX2, bY2] = toPx(154, 240);
+    const [bX, bY] = toPx(118, -360);
+    const [bX2, bY2] = toPx(154, 420);
     ctx.fillStyle = '#c8b083';
     ctx.fillRect(bX, bY, bX2 - bX, bY2 - bY);
 
@@ -52,7 +52,14 @@ export function Minimap({ playerPos, blips, onOpenMap }: MinimapProps) {
     const [iX, iY] = toPx(355, 5);
     ctx.fillStyle = '#2d3b32';
     ctx.beginPath();
-    ctx.ellipse(iX, iY, 76 * scale, 122 * scale, 0, 0, Math.PI * 2);
+    ctx.ellipse(iX, iY, 88 * scale, 132 * scale, 0, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Palm Key South island silhouette
+    const [pkX, pkY] = toPx(395, 275);
+    ctx.fillStyle = '#2d3b32';
+    ctx.beginPath();
+    ctx.ellipse(pkX, pkY, 102 * scale, 102 * scale, 0, 0, Math.PI * 2);
     ctx.fill();
 
     // Airport Runway

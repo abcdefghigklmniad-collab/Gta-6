@@ -19,6 +19,154 @@ export type VehicleKind =
 
 export type IndicatorState = 'off' | 'left' | 'right' | 'hazard';
 
+export type WeaponId =
+  | 'unarmed'
+  | 'pistol'
+  | 'smg'
+  | 'shotgun'
+  | 'rifle'
+  | 'sniper'
+  | 'rpg';
+
+export interface WeaponSpec {
+  id: WeaponId;
+  name: string;
+  shortName: string;
+  damage: number;
+  fireRate: number; // seconds between shots
+  magSize: number;
+  reserveMax: number;
+  reloadTime: number;
+  range: number;
+  spread: number;
+  pellets: number;
+  knockback: number;
+  explosive?: boolean;
+  automatic?: boolean;
+  accent: string;
+}
+
+export const WEAPONS: Record<WeaponId, WeaponSpec> = {
+  unarmed: {
+    id: 'unarmed',
+    name: 'Hands',
+    shortName: 'FIST',
+    damage: 28,
+    fireRate: 0.45,
+    magSize: 0,
+    reserveMax: 0,
+    reloadTime: 0,
+    range: 3.2,
+    spread: 0,
+    pellets: 1,
+    knockback: 11,
+    accent: '#94a3b8',
+  },
+  pistol: {
+    id: 'pistol',
+    name: 'Solis 9mm',
+    shortName: '9MM',
+    damage: 34,
+    fireRate: 0.24,
+    magSize: 15,
+    reserveMax: 150,
+    reloadTime: 1.1,
+    range: 75,
+    spread: 0.025,
+    pellets: 1,
+    knockback: 12,
+    accent: '#cbd5e1',
+  },
+  smg: {
+    id: 'smg',
+    name: 'Viper SMG',
+    shortName: 'SMG',
+    damage: 22,
+    fireRate: 0.085,
+    magSize: 36,
+    reserveMax: 320,
+    reloadTime: 1.35,
+    range: 62,
+    spread: 0.055,
+    pellets: 1,
+    knockback: 9,
+    automatic: true,
+    accent: '#38bdf8',
+  },
+  shotgun: {
+    id: 'shotgun',
+    name: 'Breacher 12G',
+    shortName: 'SHG',
+    damage: 24,
+    fireRate: 0.72,
+    magSize: 8,
+    reserveMax: 64,
+    reloadTime: 1.65,
+    range: 34,
+    spread: 0.14,
+    pellets: 6,
+    knockback: 22,
+    accent: '#f97316',
+  },
+  rifle: {
+    id: 'rifle',
+    name: 'Apex Carbine',
+    shortName: 'AR',
+    damage: 38,
+    fireRate: 0.125,
+    magSize: 30,
+    reserveMax: 270,
+    reloadTime: 1.5,
+    range: 120,
+    spread: 0.028,
+    pellets: 1,
+    knockback: 15,
+    automatic: true,
+    accent: '#22c55e',
+  },
+  sniper: {
+    id: 'sniper',
+    name: 'Longshot .50',
+    shortName: 'SNP',
+    damage: 145,
+    fireRate: 1.05,
+    magSize: 5,
+    reserveMax: 35,
+    reloadTime: 1.85,
+    range: 240,
+    spread: 0.004,
+    pellets: 1,
+    knockback: 28,
+    accent: '#eab308',
+  },
+  rpg: {
+    id: 'rpg',
+    name: 'RPG-7 Breaker',
+    shortName: 'RPG',
+    damage: 260,
+    fireRate: 1.45,
+    magSize: 1,
+    reserveMax: 16,
+    reloadTime: 1.9,
+    range: 160,
+    spread: 0.015,
+    pellets: 1,
+    knockback: 34,
+    explosive: true,
+    accent: '#ef4444',
+  },
+};
+
+export const WEAPON_ORDER: WeaponId[] = [
+  'unarmed',
+  'pistol',
+  'smg',
+  'shotgun',
+  'rifle',
+  'sniper',
+  'rpg',
+];
+
 export interface ProtagonistConfig {
   id: ProtagonistId;
   name: string;
@@ -262,7 +410,7 @@ export interface DistrictInfo {
 
 export interface InteractiveZone {
   id: string;
-  kind: 'garage' | 'boutique' | 'diner' | 'nightclub' | 'gas' | 'marina' | 'helipad' | 'safehouse';
+  kind: 'garage' | 'boutique' | 'diner' | 'nightclub' | 'gas' | 'marina' | 'helipad' | 'safehouse' | 'house';
   label: string;
   x: number;
   z: number;
@@ -355,4 +503,13 @@ export interface HudSnapshot {
   settings: GameSettings;
   hasController: boolean;
   saveToast: string | null;
+  weaponId: WeaponId;
+  ammo: number;
+  reserveAmmo: number;
+  reloading: boolean;
+  isAiming: boolean;
+  ragdollActive: boolean;
+  weaponStats: Record<WeaponId, { mag: number; reserve: number }>;
+  hitMarkerTimer: number;
+  killCount: number;
 }

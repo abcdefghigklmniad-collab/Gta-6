@@ -7,6 +7,7 @@ import {
   bridgeDeckHeightAt,
   BUILDINGS,
   groundHeightAt,
+  HOUSE_POS,
   INTERACTIVE_ZONES,
   ROAD_SEGMENTS,
   TRAFFIC_LIGHT_POSITIONS,
@@ -137,8 +138,8 @@ export function buildCoastalWorld(
   rimLight.position.set(-140, 80, 120);
   scene.add(rimLight);
 
-  // 3. Sculpted Vertex-Colored Terrain Mesh
-  const segs = 120;
+  // 3. Sculpted Vertex-Colored Terrain Mesh (expanded 1.5km coastal state)
+  const segs = 148;
   const terrainSize = WORLD_HALF * 2.15;
   const terrainGeo = new THREE.PlaneGeometry(terrainSize, terrainSize, segs, segs);
   terrainGeo.rotateX(-Math.PI / 2);
@@ -157,17 +158,17 @@ export function buildCoastalWorld(
     } else if (y < 0.7 && x > 110) {
       cTmp.set('#e2cca0'); // sunny beach sand
     } else if (x > 265 && y < 1.1) {
-      cTmp.set('#dec89b'); // island shoreline
-    } else if (x < -150 && z > 155) {
+      cTmp.set('#dec89b'); // island shoreline (Marina & Palm Key South)
+    } else if (x < -165 && z > 155) {
       cTmp.set('#445234'); // bayou moss/mud
-    } else if (x < -165 && z < -200) {
-      cTmp.set(y > 6 ? '#3a5f32' : '#4a703b'); // pine ridge hills
-    } else if (x > -135 && x < 105 && z > -205 && z < 140) {
-      cTmp.set('#6c716f'); // urban concrete base
+    } else if (x < -190 && z < -225) {
+      cTmp.set(y > 9 ? '#6b6a52' : y > 5 ? '#3a5f32' : '#4a703b'); // canyon bluffs & pine ridge hills
+    } else if (x > -135 && x < 105 && z > -205 && z < 400) {
+      cTmp.set('#6c716f'); // urban / docks concrete base
     } else if (z < -230 && x > -150 && x < 145) {
       cTmp.set('#5e724d'); // airport grass verge
     } else {
-      cTmp.set('#587d47'); // suburban lawn / coastal park
+      cTmp.set('#587d47'); // suburban lawn / estates / coastal park
     }
     colors[i * 3] = cTmp.r;
     colors[i * 3 + 1] = cTmp.g;
@@ -470,6 +471,131 @@ export function buildCoastalWorld(
     scene.add(g);
   });
 
+  // 8b. CASA SOLIS — Our Modern Luxury Oceanfront House (Walk-in Patio, Pool, Interior & Weapon Locker!)
+  const casa = new THREE.Group();
+  casa.position.set(HOUSE_POS.x, Math.max(1.2, groundHeightAt(HOUSE_POS.x, HOUSE_POS.z)), HOUSE_POS.z);
+
+  const stuccoMat = new THREE.MeshStandardMaterial({ color: '#f8f5ef', roughness: 0.62, metalness: 0.04 });
+  const cedarMat = new THREE.MeshStandardMaterial({ color: '#8b5a2b', roughness: 0.72, metalness: 0.05 });
+  const marbleMat = new THREE.MeshStandardMaterial({ map: textures.marbleDeck, roughness: 0.28, metalness: 0.08 });
+  const casaGlassMat = new THREE.MeshPhysicalMaterial({
+    color: '#bae6fd',
+    metalness: 0.25,
+    roughness: 0.06,
+    clearcoat: 1.0,
+    transparent: true,
+    opacity: 0.42,
+    envMapIntensity: 1.9,
+  });
+  const warmGlowMat = new THREE.MeshBasicMaterial({ color: '#ffedd5' });
+  const poolMat = new THREE.MeshPhysicalMaterial({
+    map: textures.poolTile,
+    color: '#06b6d4',
+    emissive: '#0891b2',
+    emissiveIntensity: 0.35,
+    roughness: 0.08,
+    metalness: 0.2,
+    clearcoat: 1.0,
+  });
+
+  // Travertine marble estate pad & driveway apron
+  const pad = new THREE.Mesh(new THREE.BoxGeometry(52, 0.28, 46), marbleMat);
+  pad.position.set(4, 0.14, 0);
+  pad.receiveShadow = true;
+  casa.add(pad);
+
+  // Main residence ground-floor back volume (warm lit open-plan living room)
+  const mainVol = new THREE.Mesh(new THREE.BoxGeometry(14, 4.6, 22), stuccoMat);
+  mainVol.position.set(-9, 2.44, 0);
+  mainVol.castShadow = true;
+  mainVol.receiveShadow = true;
+  casa.add(mainVol);
+
+  // Cantilevered upper floor overhanging the walk-in glass patio!
+  const upperVol = new THREE.Mesh(new THREE.BoxGeometry(20, 4.2, 24), stuccoMat);
+  upperVol.position.set(-5, 6.7, 0);
+  upperVol.castShadow = true;
+  upperVol.receiveShadow = true;
+  casa.add(upperVol);
+
+  // Cedar wood soffit ceiling + warm interior recessed light strips
+  const soffit = new THREE.Mesh(new THREE.BoxGeometry(10, 0.22, 22), cedarMat);
+  soffit.position.set(0.5, 4.55, 0);
+  const lightStrip = new THREE.Mesh(new THREE.BoxGeometry(0.45, 0.1, 18), warmGlowMat);
+  lightStrip.position.set(0.2, 4.42, 0);
+  casa.add(soffit, lightStrip);
+
+  // Modern floor-to-ceiling tinted glass sliding wall facing the pool
+  const frontGlass = new THREE.Mesh(new THREE.BoxGeometry(0.2, 4.2, 18), casaGlassMat);
+  frontGlass.position.set(-2.0, 2.4, 0);
+  const upperGlass = new THREE.Mesh(new THREE.BoxGeometry(0.22, 3.2, 18), casaGlassMat);
+  upperGlass.position.set(5.05, 6.7, 0);
+  casa.add(frontGlass, upperGlass);
+
+  // Upper glass balcony rail
+  const balRail = new THREE.Mesh(new THREE.BoxGeometry(0.15, 1.0, 22), casaGlassMat);
+  balRail.position.set(7.2, 5.2, 0);
+  const balDeck = new THREE.Mesh(new THREE.BoxGeometry(2.8, 0.25, 24), marbleMat);
+  balDeck.position.set(6.0, 4.6, 0);
+  casa.add(balRail, balDeck);
+
+  // Walk-in patio furniture (sectional sofa + coffee table + glowing rug)
+  const sofaBase = new THREE.Mesh(new THREE.BoxGeometry(2.2, 0.65, 5.4), new THREE.MeshStandardMaterial({ color: '#334155', roughness: 0.85 }));
+  sofaBase.position.set(0.8, 0.55, -4.5);
+  const sofaBack = new THREE.Mesh(new THREE.BoxGeometry(0.5, 1.2, 5.4), new THREE.MeshStandardMaterial({ color: '#475569', roughness: 0.85 }));
+  sofaBack.position.set(-0.05, 0.9, -4.5);
+  const table = new THREE.Mesh(new THREE.BoxGeometry(1.4, 0.45, 2.8), cedarMat);
+  table.position.set(3.2, 0.48, -4.5);
+  casa.add(sofaBase, sofaBack, table);
+
+  // Glowing Tactical Weapon Locker Rack (all 7 weapons restocked here!)
+  const lockerCab = new THREE.Mesh(
+    new THREE.BoxGeometry(1.2, 2.5, 3.2),
+    new THREE.MeshStandardMaterial({ color: '#18181b', metalness: 0.72, roughness: 0.3 }),
+  );
+  lockerCab.position.set(-1.1, 1.5, 6.8);
+  const lockerGlow = new THREE.Mesh(
+    new THREE.BoxGeometry(0.18, 2.0, 2.6),
+    new THREE.MeshBasicMaterial({ color: '#f59e0b' }),
+  );
+  lockerGlow.position.set(-0.45, 1.5, 6.8);
+  casa.add(lockerCab, lockerGlow);
+
+  // Turquoise Infinity Swimming Pool + coping edge + sun loungers
+  const pool = new THREE.Mesh(new THREE.BoxGeometry(8.5, 0.14, 15.5), poolMat);
+  pool.position.set(10.5, 0.28, 1.0);
+  const poolLip = new THREE.Mesh(new THREE.BoxGeometry(9.6, 0.2, 16.6), stuccoMat);
+  poolLip.position.set(10.5, 0.2, 1.0);
+  casa.add(poolLip, pool);
+
+  // Poolside loungers
+  for (let i = 0; i < 3; i++) {
+    const chair = new THREE.Mesh(
+      new THREE.BoxGeometry(2.1, 0.32, 0.95),
+      new THREE.MeshStandardMaterial({ color: '#fef3c7', roughness: 0.75 }),
+    );
+    chair.position.set(10.5, 0.42, -10.0 + i * -2.2);
+    casa.add(chair);
+  }
+
+  // Casa Solis warm neon accent entrance sign
+  const signBar = new THREE.Mesh(
+    new THREE.BoxGeometry(0.28, 0.45, 6.2),
+    new THREE.MeshBasicMaterial({ color: '#f59e0b' }),
+  );
+  signBar.position.set(5.1, 4.75, 0);
+  casa.add(signBar);
+
+  // Subtle estate perimeter hedge
+  const hedgeMat = new THREE.MeshStandardMaterial({ color: '#1f5e3b', roughness: 0.9 });
+  const h1 = new THREE.Mesh(new THREE.BoxGeometry(50, 1.4, 1.4), hedgeMat);
+  h1.position.set(4, 0.85, -22);
+  const h2 = new THREE.Mesh(new THREE.BoxGeometry(50, 1.4, 1.4), hedgeMat);
+  h2.position.set(4, 0.85, 22);
+  casa.add(h1, h2);
+
+  scene.add(casa);
+
   // 9. Gas Station Canopy & Harbor Cranes & Shipping Containers
   const gasCanopy = new THREE.Group();
   gasCanopy.position.set(-158, 1.2, 74);
@@ -560,8 +686,28 @@ export function buildCoastalWorld(
     const py = groundHeightAt(px, pz);
     if (py > 0.6) palmPositions.push([px, py, pz]);
   }
+  // Palm Key South island palms
+  for (let i = 0; i < 26; i++) {
+    const a = (i / 26) * Math.PI * 2;
+    const r = 38 + (i % 4) * 16;
+    const px = 395 + Math.cos(a) * r;
+    const pz = 275 + Math.sin(a) * r;
+    const py = groundHeightAt(px, pz);
+    if (py > 0.6) palmPositions.push([px, py, pz]);
+  }
+  // Casa Solis Estate driveway & backyard palms
+  [
+    [HOUSE_POS.x + 26, HOUSE_POS.z - 18],
+    [HOUSE_POS.x + 26, HOUSE_POS.z + 18],
+    [HOUSE_POS.x + 8, HOUSE_POS.z - 20],
+    [HOUSE_POS.x + 8, HOUSE_POS.z + 20],
+    [HOUSE_POS.x - 16, HOUSE_POS.z - 16],
+    [HOUSE_POS.x - 16, HOUSE_POS.z + 16],
+  ].forEach(([px, pz]) => {
+    palmPositions.push([px, groundHeightAt(px, pz), pz]);
+  });
   // Downtown boulevard palms
-  for (let z = -160; z <= 100; z += 36) {
+  for (let z = -160; z <= 360; z += 36) {
     palmPositions.push([51, groundHeightAt(51, z), z]);
     palmPositions.push([-28, groundHeightAt(-28, z), z]);
   }

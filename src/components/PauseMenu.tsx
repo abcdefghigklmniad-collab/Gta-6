@@ -80,22 +80,22 @@ export function PauseMenu({
     const w = canvas.width;
     const h = canvas.height;
     const toPx = (wx: number, wz: number): [number, number] => [
-      ((wx + 480) / 960) * w,
-      ((wz + 440) / 800) * h,
+      ((wx + 600) / 1180) * w,
+      ((wz + 540) / 1040) * h,
     ];
 
     ctx.fillStyle = '#0c4a6e';
     ctx.fillRect(0, 0, w, h);
 
-    // Mainland
-    const [m1x, m1y] = toPx(-440, -415);
-    const [m2x, m2y] = toPx(152, 265);
+    // Mainland (expanded 1.5km coastal state)
+    const [m1x, m1y] = toPx(-560, -520);
+    const [m2x, m2y] = toPx(152, 445);
     ctx.fillStyle = '#2d3b32';
     ctx.fillRect(m1x, m1y, m2x - m1x, m2y - m1y);
 
     // Beach
-    const [b1x, b1y] = toPx(118, -320);
-    const [b2x, b2y] = toPx(154, 240);
+    const [b1x, b1y] = toPx(118, -360);
+    const [b2x, b2y] = toPx(154, 420);
     ctx.fillStyle = '#c8b083';
     ctx.fillRect(b1x, b1y, b2x - b1x, b2y - b1y);
 
@@ -103,11 +103,18 @@ export function PauseMenu({
     const [ix, iy] = toPx(355, 5);
     ctx.fillStyle = '#2d3b32';
     ctx.beginPath();
-    ctx.ellipse(ix, iy, (76 / 960) * w, (122 / 800) * h, 0, 0, Math.PI * 2);
+    ctx.ellipse(ix, iy, (88 / 1180) * w, (132 / 1040) * h, 0, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Palm Key South Island
+    const [pkx, pky] = toPx(395, 275);
+    ctx.fillStyle = '#2d3b32';
+    ctx.beginPath();
+    ctx.ellipse(pkx, pky, (102 / 1180) * w, (102 / 1040) * h, 0, 0, Math.PI * 2);
     ctx.fill();
 
     // Bayou
-    const [byx, byy] = toPx(-290, 240);
+    const [byx, byy] = toPx(-310, 260);
     ctx.fillStyle = '#1f4d3f';
     ctx.beginPath();
     ctx.ellipse(byx, byy, 58, 34, 0, 0, Math.PI * 2);

@@ -20,6 +20,9 @@ export interface TextureBundle {
   spark: THREE.CanvasTexture;
   smoke: THREE.CanvasTexture;
   skidMark: THREE.CanvasTexture;
+  poolTile: THREE.CanvasTexture;
+  marbleDeck: THREE.CanvasTexture;
+  fireball: THREE.CanvasTexture;
   dispose: () => void;
 }
 
@@ -411,6 +414,43 @@ export function createProceduralTextures(renderer: THREE.WebGLRenderer): Texture
   skmCtx.fillRect(42, 0, 14, 64);
   const skidMark = track(configureColorTexture(skmC, maxAniso, 1, 1, false));
 
+  // 18. Turquoise swimming pool mosaic tile
+  const [ptC, ptCtx] = makeCanvas(256, 256);
+  ptCtx.fillStyle = '#0891b2';
+  ptCtx.fillRect(0, 0, 256, 256);
+  for (let y = 0; y < 256; y += 32) {
+    for (let x = 0; x < 256; x += 32) {
+      const n = hash2D(x, y);
+      ptCtx.fillStyle = n > 0.65 ? '#22d3ee' : n > 0.3 ? '#06b6d4' : '#0284c7';
+      ptCtx.fillRect(x + 2, y + 2, 28, 28);
+    }
+  }
+  const poolTile = track(configureColorTexture(ptC, maxAniso, 3, 2));
+
+  // 19. Warm travertine marble deck tiles (Casa Solis patio & driveway)
+  const [mdC, mdCtx] = makeCanvas(256, 256);
+  mdCtx.fillStyle = '#d6cfc2';
+  mdCtx.fillRect(0, 0, 256, 256);
+  for (let y = 0; y < 256; y += 64) {
+    for (let x = 0; x < 256; x += 64) {
+      const shade = 212 + Math.floor((hash2D(x * 0.5, y * 0.5) - 0.5) * 24);
+      mdCtx.fillStyle = `rgb(${shade},${shade - 6},${shade - 15})`;
+      mdCtx.fillRect(x + 2, y + 2, 60, 60);
+    }
+  }
+  const marbleDeck = track(configureColorTexture(mdC, maxAniso, 5, 5));
+
+  // 20. Fiery explosion blast sprite
+  const [fbC, fbCtx] = makeCanvas(128, 128);
+  const fGrad = fbCtx.createRadialGradient(64, 64, 6, 64, 64, 60);
+  fGrad.addColorStop(0, 'rgba(255,255,220,1)');
+  fGrad.addColorStop(0.28, 'rgba(255,190,65,0.95)');
+  fGrad.addColorStop(0.62, 'rgba(235,72,20,0.78)');
+  fGrad.addColorStop(1, 'rgba(40,12,8,0)');
+  fbCtx.fillStyle = fGrad;
+  fbCtx.fillRect(0, 0, 128, 128);
+  const fireball = track(configureColorTexture(fbC, 1, 1, 1, false));
+
   return {
     road,
     roadRoughness,
@@ -431,6 +471,9 @@ export function createProceduralTextures(renderer: THREE.WebGLRenderer): Texture
     spark,
     smoke,
     skidMark,
+    poolTile,
+    marbleDeck,
+    fireball,
     dispose: () => {
       all.forEach((t) => t.dispose());
     },

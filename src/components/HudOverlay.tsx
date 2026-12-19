@@ -10,7 +10,7 @@ import {
   Volume2,
   VolumeX,
 } from 'lucide-react';
-import { HudSnapshot, PROTAGONISTS, RADIO_STATIONS } from '../game/types';
+import { HudSnapshot, PROTAGONISTS, RADIO_STATIONS, WEAPON_ORDER, WeaponId, WEAPONS } from '../game/types';
 import { Minimap } from './Minimap';
 
 interface HudOverlayProps {
@@ -23,6 +23,7 @@ interface HudOverlayProps {
   onSkipCutscene: () => void;
   onInteract: () => void;
   onRespawn: () => void;
+  onSelectWeapon: (id: WeaponId) => void;
 }
 
 function formatClock(hours: number): string {
@@ -41,7 +42,9 @@ export function HudOverlay({
   onSkipCutscene,
   onInteract,
   onRespawn,
+  onSelectWeapon,
 }: HudOverlayProps) {
+  const activeWeapon = WEAPONS[hud.weaponId];
   const radioInfo = RADIO_STATIONS.find((s) => s.id === hud.radioStation) ?? RADIO_STATIONS[0];
   const WeatherIcon =
     hud.weather === 'storm'
@@ -114,6 +117,22 @@ export function HudOverlay({
 
   return (
     <div className="pointer-events-none fixed inset-0 z-20 flex flex-col justify-between safe-area-hud">
+      {/* Center Crosshair & Hit Marker when armed on foot */}
+      {!hud.inVehicle && hud.weaponId !== 'unarmed' && (
+        <div className="fixed left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 pointer-events-none z-10 flex items-center justify-center">
+          <div
+            className={`relative rounded-full transition-all duration-75 ${
+              hud.isAiming ? 'w-7 h-7 border border-[#fde68a]/90' : 'w-5 h-5 border border-white/55'
+            }`}
+          >
+            <div className="w-1 h-1 rounded-full bg-[#fde68a] absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2" />
+          </div>
+          {hud.hitMarkerTimer > 0 && (
+            <div className="absolute w-6 h-6 rotate-45 border-2 border-[#ef4444]" />
+          )}
+        </div>
+      )}
+
       {/* TOP PERIMETER BAR */}
       <div className="flex items-start justify-between gap-3">
         {/* Top-Left: Circular Minimap + District + Health/Armor/Stamina */}
@@ -254,26 +273,64 @@ export function HudOverlay({
         )}
         {!showTouch && !hud.interactPrompt && <div />}
 
-        {/* Vehicle Telemetry & Radio Cluster */}
+        {/* Vehicle Telemetry / Radio OR Active Weapon Arsenal Cluster */}
         <div className="flex items-end gap-2.5">
-          {hud.inVehicle && (
-            <button
-              type="button"
-              onClick={onCycleRadio}
-              className="pointer-events-auto hud-panel rounded-lg px-2.5 py-1.5 flex items-center gap-1.5 text-[11px] text-[#e6edf5] hover:border-[#f59e0b]"
-            >
-              <Radio className="w-3.5 h-3.5" style={{ color: radioInfo.accent }} />
-              <span className="whitespace-nowrap">{radioInfo.name}</span>
-            </button>
-          )}
-          {hud.inVehicle && (
-            <div className="hud-panel rounded-lg px-3 py-1.5 flex items-baseline gap-2">
-              <span className="font-mono-tabular text-2xl font-bold leading-none text-[#f6f3ee]">
-                {hud.speedKmh}
-              </span>
-              <span className="text-[10px] font-semibold text-[#9fb0c2] uppercase">
-                km/h · {hud.vehicleKind === 'helicopter' ? `${hud.altitude}m` : hud.gear === -1 ? 'R' : `G${hud.gear}`}
-              </span>
+          {hud.inVehicle ? (
+            <>
+              <button
+                type="button"
+                onClick={onCycleRadio}
+                className="pointer-events-auto hud-panel rounded-lg px-2.5 py-1.5 flex items-center gap-1.5 text-[11px] text-[#e6edf5] hover:border-[#f59e0b]"
+              >
+                <Radio className="w-3.5 h-3.5" style={{ color: radioInfo.accent }} />
+                <span className="whitespace-nowrap">{radioInfo.name}</span>
+              </button>
+              <div className="hud-panel rounded-lg px-3 py-1.5 flex items-baseline gap-2">
+                <span className="font-mono-tabular text-2xl font-bold leading-none text-[#f6f3ee]">
+                  {hud.speedKmh}
+                </span>
+                <span className="text-[10px] font-semibold text-[#9fb0c2] uppercase">
+                  km/h · {hud.vehicleKind === 'helicopter' ? `${hud.altitude}m` : hud.gear === -1 ? 'R' : `G${hud.gear}`}
+                </span>
+              </div>
+            </>
+          ) : (
+            <div className={`flex flex-col items-end gap-1.5 ${showTouch ? 'mb-20' : ''}`}>
+              {/* Quick 1–7 weapon slot switcher */}
+              <div className="pointer-events-auto hidden sm:flex items-center gap-1">
+                {WEAPON_ORDER.map((wid, idx) => {
+                  const w = WEAPONS[wid];
+                  const active = wid === hud.weaponId;
+                  return (
+                    <button
+                      key={wid}
+                      type="button"
+                      onClick={() => onSelectWeapon(wid)}
+                      title={`${idx + 1}: ${w.name}`}
+                      className={`px-2 py-1 rounded text-[10px] font-bold tracking-wider border transition-colors ${
+                        active
+                          ? 'bg-[#f59e0b] text-[#0b1117] border-[#fef3c7]'
+                          : 'hud-panel text-[#cbd5e1] border-white/10 hover:border-white/35'
+                      }`}
+                    >
+                      {w.shortName}
+                    </button>
+                  );
+                })}
+              </div>
+              <div className="hud-panel rounded-lg px-3 py-1.5 flex items-baseline gap-2.5">
+                <span
+                  className="text-xs font-bold uppercase tracking-wider"
+                  style={{ color: activeWeapon.accent }}
+                >
+                  {activeWeapon.name}
+                </span>
+                {activeWeapon.magSize > 0 && (
+                  <span className="font-mono-tabular text-sm font-bold text-[#f6f3ee]">
+                    {hud.reloading ? 'RLD' : `${hud.ammo}/${hud.reserveAmmo}`}
+                  </span>
+                )}
+              </div>
             </div>
           )}
         </div>

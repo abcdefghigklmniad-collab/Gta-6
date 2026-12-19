@@ -21,6 +21,9 @@ import {
   VEHICLE_SPECS,
   VehicleKind,
   VehicleStyle,
+  WEAPON_ORDER,
+  WeaponId,
+  WEAPONS,
   WeatherType,
 } from './types';
 import { createProceduralTextures, TextureBundle } from './textures';
@@ -120,6 +123,35 @@ interface PedEntity {
   maxCoord: number;
   phase: number;
   fleeTimer: number;
+  hp: number;
+  ragdoll: boolean;
+  ragVx: number;
+  ragVy: number;
+  ragVz: number;
+  ragSpinX: number;
+  ragSpinZ: number;
+  ragRotX: number;
+  ragRotZ: number;
+  ragTimer: number;
+  homeX: number;
+  homeZ: number;
+}
+
+interface TracerFX {
+  line: THREE.Line;
+  life: number;
+  maxLife: number;
+}
+
+interface RocketEntity {
+  mesh: THREE.Group;
+  x: number;
+  y: number;
+  z: number;
+  vx: number;
+  vy: number;
+  vz: number;
+  life: number;
 }
 
 interface Particle {
@@ -143,6 +175,8 @@ export interface MobileInputState {
   brake: boolean;
   steerLeft: boolean;
   steerRight: boolean;
+  fire: boolean;
+  aim: boolean;
 }
 
 // Reusable scratch math objects (zero GC in loop)
@@ -233,6 +267,9 @@ export class SolarisEngine {
   private peds: PedEntity[] = [];
   private policeChopper: VehicleEntity | null = null;
   private particles: Particle[] = [];
+  private fireballs: Particle[] = [];
+  private tracers: TracerFX[] = [];
+  private rockets: RocketEntity[] = [];
   private skidMeshes: THREE.Mesh[] = [];
   private skidCursor = 0;
   private skidGeo: THREE.PlaneGeometry | null = null;
@@ -244,6 +281,33 @@ export class SolarisEngine {
   private cashDropMesh!: THREE.Mesh;
   private cashDropActive = false;
   private cashDropPos = { x: 0, z: 0 };
+
+  // Weapons & Ragdoll Combat State
+  private weaponId: WeaponId = 'rifle';
+  private weaponStats: Record<WeaponId, { mag: number; reserve: number }> = {
+    unarmed: { mag: 0, reserve: 0 },
+    pistol: { mag: WEAPONS.pistol.magSize, reserve: WEAPONS.pistol.reserveMax },
+    smg: { mag: WEAPONS.smg.magSize, reserve: WEAPONS.smg.reserveMax },
+    shotgun: { mag: WEAPONS.shotgun.magSize, reserve: WEAPONS.shotgun.reserveMax },
+    rifle: { mag: WEAPONS.rifle.magSize, reserve: WEAPONS.rifle.reserveMax },
+    sniper: { mag: WEAPONS.sniper.magSize, reserve: WEAPONS.sniper.reserveMax },
+    rpg: { mag: WEAPONS.rpg.magSize, reserve: WEAPONS.rpg.reserveMax },
+  };
+  private fireCooldown = 0;
+  private reloadTimer = 0;
+  private muzzleFlashTimer = 0;
+  private recoilKick = 0;
+  private hitMarkerTimer = 0;
+  private killCount = 0;
+  private isAiming = false;
+  private playerRagdollTimer = 0;
+  private playerRagVx = 0;
+  private playerRagVy = 0;
+  private playerRagVz = 0;
+  private playerRagRotX = 0;
+  private playerRagRotZ = 0;
+  private pointerDownPos = { x: 0, y: 0 };
+  private pointerMovedDist = 0;
 
   // Mission / Story state
   private completedMissions: string[] = [];
@@ -272,6 +336,8 @@ export class SolarisEngine {
     brake: false,
     steerLeft: false,
     steerRight: false,
+    fire: false,
+    aim: false,
   };
   private isDraggingCam = false;
   private lastPointerX = 0;
@@ -488,8 +554,23 @@ export class SolarisEngine {
         maxCoord: axis === 'z' ? 120 : 100,
         phase: i * 0.9,
         fleeTimer: 0,
+        hp: 100,
+        ragdoll: false,
+        ragVx: 0,
+        ragVy: 0,
+        ragVz: 0,
+        ragSpinX: 0,
+        ragSpinZ: 0,
+        ragRotX: 0,
+        ragRotZ: 0,
+        ragTimer: 0,
+        homeX: px,
+        homeZ: pz,
       });
     }
+
+    // Equip starting 3D weapon mesh
+    this.syncEquippedWeaponMesh();
 
     // Pooled Spark & Smoke Particles (36 reusable sprites)
     for (let i = 0; i < 36; i++) {
@@ -503,6 +584,31 @@ export class SolarisEngine {
       sprite.visible = false;
       this.scene.add(sprite);
       this.particles.push({ mesh: sprite, vx: 0, vy: 0, vz: 0, life: 0, maxLife: 1, scale0: 0.4, scale1: 1.6 });
+    }
+
+    // Pooled Explosion Fireball Sprites (16 reusable sprites)
+    for (let i = 0; i < 16; i++) {
+      const mat = new THREE.SpriteMaterial({
+        map: this.textures.fireball,
+        transparent: true,
+        opacity: 0,
+        depthWrite: false,
+      });
+      const sprite = new THREE.Sprite(mat);
+      sprite.visible = false;
+      this.scene.add(sprite);
+      this.fireballs.push({ mesh: sprite, vx: 0, vy: 0, vz: 0, life: 0, maxLife: 1, scale0: 1.5, scale1: 8.5 });
+    }
+
+    // Pooled Bullet Tracer Lines (14 reusable lines)
+    for (let i = 0; i < 14; i++) {
+      const geo = new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(), new THREE.Vector3()]);
+      const mat = new THREE.LineBasicMaterial({ color: '#fef08a', transparent: true, opacity: 0.9 });
+      const line = new THREE.Line(geo, mat);
+      line.visible = false;
+      line.frustumCulled = false;
+      this.scene.add(line);
+      this.tracers.push({ line, life: 0, maxLife: 0.085 });
     }
 
     // Ambient Random Cash Briefcase Drop
@@ -746,12 +852,22 @@ export class SolarisEngine {
       else if (this.mode === 'cutscene') this.skipCutscene();
     }
     if (this.mode === 'playing') {
-      if (e.code === 'KeyE' || e.code === 'KeyF') this.triggerInteract();
+      if (e.code === 'KeyE') this.triggerInteract();
+      if (e.code === 'KeyF') this.triggerFire();
       if (e.code === 'KeyH') this.triggerHorn();
       if (e.code === 'KeyL') this.toggleHeadlights();
-      if (e.code === 'KeyQ') this.toggleIndicator('left');
-      if (e.code === 'KeyR') this.toggleIndicator('right');
+      if (e.code === 'KeyQ') this.cycleWeapon(1);
+      if (e.code === 'KeyR') this.reloadWeapon();
+      if (e.code === 'KeyZ') this.toggleIndicator('left');
+      if (e.code === 'KeyX') this.toggleIndicator('right');
       if (e.code === 'KeyG') this.cycleRadio();
+      if (e.code === 'Digit1') this.selectWeapon('unarmed');
+      if (e.code === 'Digit2') this.selectWeapon('pistol');
+      if (e.code === 'Digit3') this.selectWeapon('smg');
+      if (e.code === 'Digit4') this.selectWeapon('shotgun');
+      if (e.code === 'Digit5') this.selectWeapon('rifle');
+      if (e.code === 'Digit6') this.selectWeapon('sniper');
+      if (e.code === 'Digit7') this.selectWeapon('rpg');
       if (e.code === 'Tab' || e.code === 'KeyV') {
         e.preventDefault();
         this.switchProtagonist(this.protagonist === 'lucas' ? 'maya' : 'lucas');
@@ -770,26 +886,38 @@ export class SolarisEngine {
   private handlePointerDown = (e: PointerEvent): void => {
     this.audio.unlock();
     if (this.mode !== 'playing') return;
+    if (e.button === 2) {
+      this.isAiming = !this.isAiming;
+      this.emitHud();
+      return;
+    }
     if (this.activePointerId !== null) return;
     this.activePointerId = e.pointerId;
     this.isDraggingCam = true;
     this.lastPointerX = e.clientX;
     this.lastPointerY = e.clientY;
+    this.pointerDownPos = { x: e.clientX, y: e.clientY };
+    this.pointerMovedDist = 0;
   };
 
   private handlePointerMove = (e: PointerEvent): void => {
     if (!this.isDraggingCam || e.pointerId !== this.activePointerId) return;
     const dx = e.clientX - this.lastPointerX;
     const dy = e.clientY - this.lastPointerY;
+    this.pointerMovedDist += Math.hypot(dx, dy);
     this.lastPointerX = e.clientX;
     this.lastPointerY = e.clientY;
-    const sens = 0.0046 * this.settings.cameraSensitivity;
+    const sens = (this.isAiming ? 0.0028 : 0.0046) * this.settings.cameraSensitivity;
     this.camYaw -= dx * sens;
-    this.camPitch = Math.max(-0.18, Math.min(0.88, this.camPitch + dy * sens));
+    this.camPitch = Math.max(-0.24, Math.min(0.88, this.camPitch + dy * sens));
   };
 
   private handlePointerUp = (e: PointerEvent): void => {
     if (e.pointerId === this.activePointerId) {
+      // Quick tap without dragging fires current weapon when on foot!
+      if (this.mode === 'playing' && !this.activeVehicle && this.pointerMovedDist < 7 && e.button === 0) {
+        this.triggerFire();
+      }
       this.isDraggingCam = false;
       this.activePointerId = null;
     }
@@ -901,13 +1029,23 @@ export class SolarisEngine {
       this.cash = Math.max(0, this.cash - 50);
       this.audio.playChime('cash');
       this.showBanner(zone.label, 'Health & Armor Restored', zone.color);
+    } else if (zone.kind === 'house') {
+      this.wantedLevel = 0;
+      this.wantedHeat = 0;
+      this.health = 100;
+      this.armor = 100;
+      this.restockAllWeapons();
+      this.saveGame('auto', 'Auto Save');
+      this.audio.playChime('mission');
+      this.showBanner('Casa Solis · Home', 'Health, Armor & All Weapons Restocked', '#f59e0b');
     } else if (zone.kind === 'safehouse') {
       this.wantedLevel = 0;
       this.wantedHeat = 0;
       this.health = 100;
+      this.restockAllWeapons();
       this.saveGame('auto', 'Auto Save');
       this.audio.playChime('mission');
-      this.showBanner('Safehouse', 'Heat Cleared & Game Saved', zone.color);
+      this.showBanner('Safehouse', 'Heat Cleared, Weapons Full & Saved', zone.color);
     } else if (zone.kind === 'garage' || zone.kind === 'gas') {
       if (this.activeVehicle) {
         this.activeVehicle.health = this.activeVehicle.maxHealth;
@@ -926,6 +1064,316 @@ export class SolarisEngine {
       this.spawnPersonalVehicle('helicopter', zone.x, zone.z, Math.PI);
       this.showBanner(zone.label, 'SkyHawk Ready on Pad', '#eab308');
     }
+  }
+
+  public selectWeapon(id: WeaponId): void {
+    this.weaponId = id;
+    this.reloadTimer = 0;
+    this.syncEquippedWeaponMesh();
+    this.audio.playChime('ui');
+    this.emitHud();
+  }
+
+  public cycleWeapon(dir = 1): void {
+    const idx = WEAPON_ORDER.indexOf(this.weaponId);
+    const next = WEAPON_ORDER[(idx + dir + WEAPON_ORDER.length) % WEAPON_ORDER.length];
+    this.selectWeapon(next);
+  }
+
+  public restockAllWeapons(): void {
+    for (const id of WEAPON_ORDER) {
+      this.weaponStats[id].mag = WEAPONS[id].magSize;
+      this.weaponStats[id].reserve = WEAPONS[id].reserveMax;
+    }
+    this.reloadTimer = 0;
+    this.emitHud();
+  }
+
+  public reloadWeapon(): void {
+    const spec = WEAPONS[this.weaponId];
+    const st = this.weaponStats[this.weaponId];
+    if (spec.magSize <= 0 || this.reloadTimer > 0 || st.mag >= spec.magSize || st.reserve <= 0) return;
+    this.reloadTimer = spec.reloadTime;
+    this.audio.playReload();
+    this.emitHud();
+  }
+
+  public toggleAim(): void {
+    this.isAiming = !this.isAiming;
+    this.emitHud();
+  }
+
+  private syncEquippedWeaponMesh(): void {
+    const meshes = this.playerRig.weaponMeshes;
+    (Object.keys(meshes) as WeaponId[]).forEach((k) => {
+      const m = meshes[k];
+      if (m) m.visible = k === this.weaponId;
+    });
+  }
+
+  public triggerFire(): void {
+    if (this.mode !== 'playing' || this.activeVehicle || this.playerRagdollTimer > 0) return;
+    if (this.fireCooldown > 0 || this.reloadTimer > 0) return;
+    const spec = WEAPONS[this.weaponId];
+    const st = this.weaponStats[this.weaponId];
+
+    if (spec.magSize > 0) {
+      if (st.mag <= 0) {
+        this.reloadWeapon();
+        return;
+      }
+      st.mag -= 1;
+      if (st.mag === 0 && st.reserve > 0) {
+        this.reloadTimer = spec.reloadTime;
+        this.audio.playReload();
+      }
+    }
+
+    this.fireCooldown = spec.fireRate;
+    this.recoilKick = spec.id === 'rpg' ? 0.35 : spec.id === 'shotgun' ? 0.25 : spec.id === 'sniper' ? 0.28 : 0.08;
+    this.cameraShake = Math.min(0.6, this.cameraShake + (spec.explosive ? 0.38 : spec.id === 'shotgun' || spec.id === 'sniper' ? 0.18 : 0.05));
+    this.audio.playGunshot(spec.id);
+
+    // Face character toward camera look direction immediately when shooting
+    const aimYaw = this.camYaw + Math.PI;
+    this.pYaw = aimYaw;
+    this.playerRig.group.rotation.y = this.pYaw;
+
+    // Direction vector from camera forward + pitch
+    const dirX = -Math.sin(this.camYaw) * Math.cos(this.camPitch);
+    const dirY = -Math.sin(this.camPitch);
+    const dirZ = -Math.cos(this.camYaw) * Math.cos(this.camPitch);
+
+    const originX = this.px + Math.sin(this.pYaw) * 0.65;
+    const originY = this.py + 1.48;
+    const originZ = this.pz + Math.cos(this.pYaw) * 0.65;
+
+    if (spec.id !== 'unarmed') {
+      this.muzzleFlashTimer = 0.055;
+      this.playerRig.muzzleFlash.visible = true;
+      this.playerRig.muzzleFlash.position.set(0, 0.06, spec.id === 'rpg' ? 0.95 : spec.id === 'sniper' ? 1.15 : 0.62);
+    }
+
+    if (spec.explosive) {
+      // Launch visible RPG rocket projectile with fiery trail!
+      const rg = new THREE.Group();
+      const body = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.08, 0.08, 0.85, 8),
+        new THREE.MeshStandardMaterial({ color: '#7f1d1d', metalness: 0.5, roughness: 0.35 }),
+      );
+      body.rotation.x = Math.PI / 2;
+      const tip = new THREE.Mesh(
+        new THREE.ConeGeometry(0.11, 0.28, 8),
+        new THREE.MeshBasicMaterial({ color: '#fde047' }),
+      );
+      tip.rotation.x = Math.PI / 2;
+      tip.position.z = 0.52;
+      rg.add(body, tip);
+      rg.position.set(originX, originY, originZ);
+      rg.lookAt(originX + dirX * 10, originY + dirY * 10, originZ + dirZ * 10);
+      this.scene.add(rg);
+      this.rockets.push({
+        mesh: rg,
+        x: originX,
+        y: originY,
+        z: originZ,
+        vx: dirX * 68,
+        vy: dirY * 68,
+        vz: dirZ * 68,
+        life: 3.5,
+      });
+      this.raiseWanted(1);
+      return;
+    }
+
+    // Scare nearby pedestrians
+    for (const p of this.peds) {
+      if (!p.ragdoll && Math.hypot(p.x - this.px, p.z - this.pz) < 34) {
+        p.fleeTimer = 8;
+      }
+    }
+
+    // Fire hitscan pellets (works cleanly for fists, pistol, SMG, shotgun, rifle, sniper)
+    let scoredHit = false;
+    for (let pel = 0; pel < spec.pellets; pel++) {
+      const sdx = dirX + (Math.random() - 0.5) * spec.spread;
+      const sdy = dirY + (Math.random() - 0.5) * spec.spread * 0.6;
+      const sdz = dirZ + (Math.random() - 0.5) * spec.spread;
+      const len = Math.max(0.001, Math.hypot(sdx, sdy, sdz));
+      const nx = sdx / len;
+      const ny = sdy / len;
+      const nz = sdz / len;
+
+      let bestT = spec.range;
+      let hitPed: PedEntity | null = null;
+      let hitVeh: VehicleEntity | null = null;
+
+      // Test pedestrians
+      for (const p of this.peds) {
+        const vx = p.x - originX;
+        const vy = p.y + 1.0 - originY;
+        const vz = p.z - originZ;
+        const proj = vx * nx + vy * ny + vz * nz;
+        if (proj < 0 || proj > bestT) continue;
+        const cx = vx - nx * proj;
+        const cy = vy - ny * proj;
+        const cz = vz - nz * proj;
+        if (cx * cx + cz * cz < 0.85 * 0.85 && Math.abs(cy) < 1.25) {
+          bestT = proj;
+          hitPed = p;
+          hitVeh = null;
+        }
+      }
+
+      // Test vehicles
+      for (const v of this.vehicles) {
+        if (v.isPoliceChopper && !v.rig.group.visible) continue;
+        const vx = v.x - originX;
+        const vy = v.y + 0.9 - originY;
+        const vz = v.z - originZ;
+        const proj = vx * nx + vy * ny + vz * nz;
+        if (proj < 0 || proj > bestT) continue;
+        const cx = vx - nx * proj;
+        const cy = vy - ny * proj;
+        const cz = vz - nz * proj;
+        const r = VEHICLE_SPECS[v.kind].width * 0.92;
+        if (cx * cx + cz * cz < r * r && Math.abs(cy) < 1.65) {
+          bestT = proj;
+          hitVeh = v;
+          hitPed = null;
+        }
+      }
+
+      const endX = originX + nx * bestT;
+      const endY = Math.max(WATER_Y, originY + ny * bestT);
+      const endZ = originZ + nz * bestT;
+
+      if (spec.id !== 'unarmed') {
+        this.spawnTracer(originX, originY, originZ, endX, endY, endZ);
+      }
+
+      if (hitPed) {
+        scoredHit = true;
+        this.damagePed(hitPed, spec.damage, nx * spec.knockback, nz * spec.knockback, 5.2 + Math.random() * 2.5);
+        this.emitParticles(endX, endY, endZ, 'spark', 3);
+      } else if (hitVeh) {
+        scoredHit = true;
+        hitVeh.health -= spec.damage * 0.55;
+        hitVeh.deformation = Math.min(1, hitVeh.deformation + 0.08);
+        this.emitParticles(endX, endY, endZ, 'spark', 4);
+        if (hitVeh.isPolice) this.raiseWanted(1);
+        if (hitVeh.health <= 0 && !hitVeh.isPoliceChopper) {
+          this.triggerExplosion(hitVeh.x, hitVeh.y + 0.8, hitVeh.z, 11);
+          hitVeh.health = hitVeh.maxHealth;
+          hitVeh.deformation = 0.85;
+        }
+      }
+    }
+
+    if (scoredHit) {
+      this.hitMarkerTimer = 0.14;
+      this.raiseWanted(spec.id === 'unarmed' ? 0 : 1);
+    }
+    this.emitHud();
+  }
+
+  private damagePed(p: PedEntity, dmg: number, impX: number, impZ: number, lift: number): void {
+    p.hp -= dmg;
+    p.ragdoll = true;
+    p.ragVx = impX;
+    p.ragVy = lift;
+    p.ragVz = impZ;
+    p.ragSpinX = (Math.random() - 0.5) * 14;
+    p.ragSpinZ = (Math.random() - 0.5) * 14;
+    p.ragTimer = p.hp <= 0 ? 4.8 : 2.8;
+    p.fleeTimer = 10;
+    if (p.hp <= 0) {
+      this.killCount += 1;
+      this.cash += 35;
+    }
+  }
+
+  private triggerExplosion(x: number, y: number, z: number, radius: number): void {
+    this.audio.playExplosion();
+    this.cameraShake = Math.min(1.3, this.cameraShake + 0.95);
+    this.hitstopTimer = 0.04;
+
+    // Fireball burst sprites
+    for (let i = 0; i < this.fireballs.length; i++) {
+      const f = this.fireballs[i];
+      if (f.life > 0) continue;
+      f.life = 0.45 + Math.random() * 0.35;
+      f.maxLife = f.life;
+      f.vx = (Math.random() - 0.5) * 6;
+      f.vy = 2.5 + Math.random() * 6;
+      f.vz = (Math.random() - 0.5) * 6;
+      f.scale0 = 2.2;
+      f.scale1 = 8.5 + Math.random() * 4;
+      f.mesh.position.set(x + (Math.random() - 0.5) * 2, y + 0.8, z + (Math.random() - 0.5) * 2);
+      f.mesh.scale.setScalar(f.scale0);
+      f.mesh.material.opacity = 1;
+      f.mesh.visible = true;
+      if (i > 5) break;
+    }
+    this.emitParticles(x, y + 1.0, z, 'spark', 10);
+    this.emitParticles(x, y + 1.5, z, 'smoke', 6);
+
+    // Ragdoll blast pedestrians
+    for (const p of this.peds) {
+      const dx = p.x - x;
+      const dz = p.z - z;
+      const d = Math.hypot(dx, dz);
+      if (d < radius) {
+        const power = (1 - d / radius) * 28 + 8;
+        const nx = d > 0.1 ? dx / d : 1;
+        const nz = d > 0.1 ? dz / d : 0;
+        this.damagePed(p, 160 * (1 - d / radius) + 40, nx * power, nz * power, 9 + (1 - d / radius) * 8);
+      }
+    }
+
+    // Blast nearby vehicles
+    for (const v of this.vehicles) {
+      const dx = v.x - x;
+      const dz = v.z - z;
+      const d = Math.hypot(dx, dz);
+      if (d < radius) {
+        const nx = d > 0.1 ? dx / d : 0;
+        const nz = d > 0.1 ? dz / d : 1;
+        v.speed += (1 - d / radius) * 16;
+        v.x += nx * 1.4;
+        v.z += nz * 1.4;
+        v.deformation = Math.min(1, v.deformation + 0.45);
+        v.health = Math.max(20, v.health - 65 * (1 - d / radius));
+      }
+    }
+
+    // Player ragdoll knockback if too close!
+    if (!this.activeVehicle) {
+      const pdx = this.px - x;
+      const pdz = this.pz - z;
+      const pd = Math.hypot(pdx, pdz);
+      if (pd < radius * 0.72) {
+        const nx = pd > 0.1 ? pdx / pd : 1;
+        const nz = pd > 0.1 ? pdz / pd : 0;
+        this.playerRagdollTimer = 1.65;
+        this.playerRagVx = nx * 16;
+        this.playerRagVy = 8.5;
+        this.playerRagVz = nz * 16;
+        this.health = Math.max(5, this.health - 18);
+      }
+    }
+    this.raiseWanted(2);
+  }
+
+  private spawnTracer(x1: number, y1: number, z1: number, x2: number, y2: number, z2: number): void {
+    const tr = this.tracers.find((t) => t.life <= 0);
+    if (!tr) return;
+    const pos = tr.line.geometry.attributes.position as THREE.BufferAttribute;
+    pos.setXYZ(0, x1, y1, z1);
+    pos.setXYZ(1, x2, y2, z2);
+    pos.needsUpdate = true;
+    tr.line.visible = true;
+    tr.life = tr.maxLife;
   }
 
   public spawnPersonalVehicle(kind: VehicleKind, x?: number, z?: number, yaw?: number): void {
@@ -1073,6 +1521,7 @@ export class SolarisEngine {
     this.playerRig.group.position.set(this.px, this.py, this.pz);
     this.playerRig.group.rotation.y = this.pYaw;
     this.playerRig.group.visible = oldVisible;
+    this.syncEquippedWeaponMesh();
     this.scene.add(this.playerRig.group);
     if (announce) {
       this.audio.playChime('ui');
@@ -1526,9 +1975,122 @@ export class SolarisEngine {
     let speedNorm = 0;
     let isMovingOnFoot = false;
 
+    // Combat cooldowns & FX timers
+    this.fireCooldown = Math.max(0, this.fireCooldown - dt);
+    this.hitMarkerTimer = Math.max(0, this.hitMarkerTimer - dt);
+    this.recoilKick = THREE.MathUtils.damp(this.recoilKick, 0, 12, dt);
+    if (this.muzzleFlashTimer > 0) {
+      this.muzzleFlashTimer -= dt;
+      if (this.muzzleFlashTimer <= 0) this.playerRig.muzzleFlash.visible = false;
+    }
+    if (this.reloadTimer > 0) {
+      this.reloadTimer -= dt;
+      if (this.reloadTimer <= 0) {
+        const spec = WEAPONS[this.weaponId];
+        const st = this.weaponStats[this.weaponId];
+        const need = spec.magSize - st.mag;
+        const take = Math.min(need, st.reserve);
+        st.mag += take;
+        st.reserve -= take;
+      }
+    }
+
+    // Automatic weapon fire while holding F or mobile FIRE button
+    if (!this.activeVehicle && (this.keys['KeyF'] || this.mobileInput.fire)) {
+      const spec = WEAPONS[this.weaponId];
+      if (spec.automatic || this.justPressed['KeyF'] || this.mobileInput.fire) {
+        this.triggerFire();
+      }
+    }
+
+    // Update bullet tracers
+    for (const tr of this.tracers) {
+      if (tr.life <= 0) continue;
+      tr.life -= dt;
+      if (tr.life <= 0) tr.line.visible = false;
+    }
+
+    // Update active RPG rockets
+    for (let i = this.rockets.length - 1; i >= 0; i--) {
+      const r = this.rockets[i];
+      r.life -= dt;
+      r.x += r.vx * dt;
+      r.y += r.vy * dt;
+      r.z += r.vz * dt;
+      r.mesh.position.set(r.x, r.y, r.z);
+      if (Math.random() < 0.7) this.emitParticles(r.x, r.y, r.z, 'smoke', 1);
+
+      const gy = surfaceHeightAt(r.x, r.z);
+      let explode = r.life <= 0 || r.y <= gy + 0.35;
+      if (!explode) {
+        for (const v of this.vehicles) {
+          if (Math.hypot(v.x - r.x, v.z - r.z) < 2.9 && Math.abs(v.y + 0.9 - r.y) < 2.2) {
+            explode = true;
+            break;
+          }
+        }
+      }
+      if (!explode) {
+        for (const p of this.peds) {
+          if (Math.hypot(p.x - r.x, p.z - r.z) < 1.5 && Math.abs(p.y + 1.0 - r.y) < 1.8) {
+            explode = true;
+            break;
+          }
+        }
+      }
+      if (explode) {
+        this.scene.remove(r.mesh);
+        this.rockets.splice(i, 1);
+        this.triggerExplosion(r.x, Math.max(gy, r.y), r.z, 13);
+      }
+    }
+
+    // Update fireball explosion sprites
+    for (const f of this.fireballs) {
+      if (f.life <= 0) continue;
+      f.life -= dt;
+      if (f.life <= 0) {
+        f.mesh.visible = false;
+        continue;
+      }
+      const t = 1 - f.life / f.maxLife;
+      f.mesh.position.x += f.vx * dt;
+      f.mesh.position.y += f.vy * dt;
+      f.mesh.position.z += f.vz * dt;
+      f.mesh.scale.setScalar(THREE.MathUtils.lerp(f.scale0, f.scale1, t));
+      f.mesh.material.opacity = 1 - t * t;
+    }
+
     if (this.activeVehicle) {
       this.updatePlayerVehicle(dt, this.activeVehicle, moveX, moveY, climbOrHandbrake, descendOrCrouch);
       speedNorm = Math.min(1, Math.abs(this.activeVehicle.speed) / VEHICLE_SPECS[this.activeVehicle.kind].maxSpeed);
+    } else if (this.playerRagdollTimer > 0) {
+      // Player ragdoll knockback tumble physics!
+      this.playerRagdollTimer -= dt;
+      this.playerRagVy -= 22 * dt;
+      this.px = Math.max(-WORLD_HALF + 20, Math.min(WORLD_HALF - 20, this.px + this.playerRagVx * dt));
+      this.pz = Math.max(-WORLD_HALF + 20, Math.min(WORLD_HALF - 20, this.pz + this.playerRagVz * dt));
+      this.py += this.playerRagVy * dt;
+      const gy = surfaceHeightAt(this.px, this.pz);
+      if (this.py <= gy + 0.1) {
+        this.py = gy + 0.1;
+        this.playerRagVy = Math.abs(this.playerRagVy) * 0.35;
+        this.playerRagVx *= 0.65;
+        this.playerRagVz *= 0.65;
+      }
+      this.playerRagRotX += dt * 11;
+      this.playerRagRotZ += dt * 7;
+      this.playerRig.group.position.set(this.px, this.py + 0.35, this.pz);
+      this.playerRig.group.rotation.set(this.playerRagRotX, this.pYaw, this.playerRagRotZ);
+      this.playerRig.leftArm.rotation.x = Math.sin(this.elapsed * 20) * 1.4;
+      this.playerRig.rightArm.rotation.x = -Math.sin(this.elapsed * 20) * 1.4;
+      this.playerRig.leftLeg.rotation.x = Math.cos(this.elapsed * 18) * 1.2;
+      this.playerRig.rightLeg.rotation.x = -Math.cos(this.elapsed * 18) * 1.2;
+      if (this.playerRagdollTimer <= 0) {
+        this.playerRagRotX = 0;
+        this.playerRagRotZ = 0;
+        this.playerRig.group.rotation.set(0, this.pYaw, 0);
+      }
     } else {
       isMovingOnFoot = this.updatePlayerOnFoot(dt, moveX, moveY, sprinting);
     }
@@ -1649,7 +2211,7 @@ export class SolarisEngine {
       rig.leftLeg.rotation.x = this.isSwimming ? swing * 0.55 : swing;
       rig.rightLeg.rotation.x = this.isSwimming ? -swing * 0.55 : -swing;
       rig.leftArm.rotation.x = this.isSwimming ? -1.4 + swing * 0.72 : -swing * 0.85;
-      rig.rightArm.rotation.x = this.isSwimming ? -1.4 - swing * 0.72 : swing * 0.85;
+      rig.rightArm.rotation.x = this.isSwimming ? -1.4 - swing * 0.72 : (this.weaponId !== 'unarmed' ? -1.35 - this.recoilKick : swing * 0.85);
     }
 
     const targetLean = this.isSwimming
@@ -1850,6 +2412,24 @@ export class SolarisEngine {
       }
     }
 
+    // Vehicle-to-pedestrian RAGDOLL collision!
+    if (!spec.isWater && !spec.isAir && Math.abs(v.speed) > 4.5) {
+      for (const p of this.peds) {
+        if (p.ragdoll) continue;
+        const dx = p.x - v.x;
+        const dz = p.z - v.z;
+        if (Math.hypot(dx, dz) < spec.width * 0.92 + 0.65) {
+          const hitPower = Math.max(8, Math.abs(v.speed) * 0.95);
+          const nx = Math.sin(v.yaw) * (v.speed >= 0 ? 1 : -1);
+          const nz = Math.cos(v.yaw) * (v.speed >= 0 ? 1 : -1);
+          this.damagePed(p, hitPower * 3.5, nx * hitPower + dx * 2, nz * hitPower + dz * 2, 7.5 + hitPower * 0.25);
+          this.audio.playImpact(Math.min(1, hitPower / 24));
+          this.cameraShake = Math.min(0.45, this.cameraShake + 0.16);
+          this.raiseWanted(1);
+        }
+      }
+    }
+
     // Smoke when damaged
     if (v.health < v.maxHealth * 0.4 && Math.random() < dt * 8) {
       this.emitParticles(v.x, v.y + 1.2, v.z, 'smoke', 1);
@@ -2044,6 +2624,49 @@ export class SolarisEngine {
 
   private updatePedestrians(dt: number): void {
     for (const p of this.peds) {
+      if (p.ragdoll) {
+        // Physics-driven ragdoll tumble, bounce & flailing limbs!
+        p.ragTimer -= dt;
+        p.ragVy -= 22 * dt;
+        p.x += p.ragVx * dt;
+        p.z += p.ragVz * dt;
+        p.y += p.ragVy * dt;
+        const gy = surfaceHeightAt(p.x, p.z);
+        if (p.y <= gy + 0.15) {
+          p.y = gy + 0.15;
+          if (Math.abs(p.ragVy) > 2.2) {
+            p.ragVy = Math.abs(p.ragVy) * 0.36;
+          } else {
+            p.ragVy = 0;
+          }
+          p.ragVx *= Math.exp(-5.2 * dt);
+          p.ragVz *= Math.exp(-5.2 * dt);
+          p.ragSpinX *= Math.exp(-5.0 * dt);
+          p.ragSpinZ *= Math.exp(-5.0 * dt);
+        }
+        p.ragRotX += p.ragSpinX * dt;
+        p.ragRotZ += p.ragSpinZ * dt;
+        const flail = Math.min(1, Math.hypot(p.ragVx, p.ragVz) / 8 + Math.abs(p.ragVy) / 6);
+        p.rig.group.position.set(p.x, p.y + 0.25, p.z);
+        p.rig.group.rotation.set(p.ragRotX, p.yaw, p.ragRotZ);
+        p.rig.leftArm.rotation.x = Math.sin(this.elapsed * 22 + p.phase) * 1.45 * flail;
+        p.rig.rightArm.rotation.x = -Math.sin(this.elapsed * 22 + p.phase) * 1.45 * flail;
+        p.rig.leftLeg.rotation.x = Math.cos(this.elapsed * 18 + p.phase) * 1.15 * flail;
+        p.rig.rightLeg.rotation.x = -Math.cos(this.elapsed * 18 + p.phase) * 1.15 * flail;
+
+        if (p.ragTimer <= 0) {
+          // Respawn or recover cleanly upright
+          p.ragdoll = false;
+          p.hp = 100;
+          p.ragRotX = 0;
+          p.ragRotZ = 0;
+          p.x = p.homeX;
+          p.z = p.homeZ;
+          p.rig.group.rotation.set(0, p.yaw, 0);
+        }
+        continue;
+      }
+
       if (p.fleeTimer > 0) p.fleeTimer -= dt;
       const spd = p.fleeTimer > 0 ? p.speed * 2.2 : p.speed;
       if (p.axis === 'z') {
@@ -2061,7 +2684,7 @@ export class SolarisEngine {
       p.phase += dt * spd * 3.8;
       const sw = Math.sin(p.phase) * 0.52;
       p.rig.group.position.set(p.x, p.y, p.z);
-      p.rig.group.rotation.y = p.yaw;
+      p.rig.group.rotation.set(0, p.yaw, 0);
       p.rig.leftLeg.rotation.x = sw;
       p.rig.rightLeg.rotation.x = -sw;
       p.rig.leftArm.rotation.x = -sw * 0.7;
@@ -2297,17 +2920,18 @@ export class SolarisEngine {
   }
 
   private updateCamera(dt: number, speedNorm: number): void {
-    const dist = this.activeVehicle ? (this.activeVehicle.kind === 'helicopter' ? 17 : 10.5 + speedNorm * 2.8) : 6.8;
-    const height = this.activeVehicle ? (this.activeVehicle.kind === 'helicopter' ? 7.2 : 3.9) : 2.9;
+    const aiming = !this.activeVehicle && (this.isAiming || this.mobileInput.aim);
+    const dist = this.activeVehicle ? (this.activeVehicle.kind === 'helicopter' ? 17 : 10.5 + speedNorm * 2.8) : aiming ? 3.8 : 6.8;
+    const height = this.activeVehicle ? (this.activeVehicle.kind === 'helicopter' ? 7.2 : 3.9) : aiming ? 2.05 : 2.9;
 
     const tx = this.px + Math.sin(this.camYaw) * dist * Math.cos(this.camPitch);
     const ty = Math.max(surfaceHeightAt(this.px, this.pz) + 1.2, this.py + height + Math.sin(this.camPitch) * dist);
     const tz = this.pz + Math.cos(this.camYaw) * dist * Math.cos(this.camPitch);
 
     _v3.set(tx, ty, tz);
-    this.camPos.lerp(_v3, 1 - Math.exp(-9.5 * dt));
+    this.camPos.lerp(_v3, 1 - Math.exp(-(aiming ? 14 : 9.5) * dt));
 
-    // Decaying camera shake on heavy impacts
+    // Decaying camera shake on heavy impacts & gunfire
     let sx = 0;
     let sy = 0;
     if (this.cameraShake > 0.01) {
@@ -2321,10 +2945,14 @@ export class SolarisEngine {
     this.camLook.lerp(_v3b, 1 - Math.exp(-14 * dt));
     this.camera.lookAt(this.camLook);
 
-    // Subtle FOV kick at high speed
-    const targetFov = this.activeVehicle ? 58 + speedNorm * 14 : 56;
+    // Subtle FOV kick at high speed or scope zoom when aiming
+    const targetFov = this.activeVehicle
+      ? 58 + speedNorm * 14
+      : aiming
+        ? (this.weaponId === 'sniper' ? 32 : 44)
+        : 56;
     if (Math.abs(this.camera.fov - targetFov) > 0.1) {
-      this.camera.fov = THREE.MathUtils.damp(this.camera.fov, targetFov, 5, dt);
+      this.camera.fov = THREE.MathUtils.damp(this.camera.fov, targetFov, aiming ? 10 : 5, dt);
       this.camera.updateProjectionMatrix();
     }
   }
@@ -2444,6 +3072,23 @@ export class SolarisEngine {
       settings: { ...this.settings },
       hasController: this.hasController,
       saveToast: this.saveToast,
+      weaponId: this.weaponId,
+      ammo: this.weaponStats[this.weaponId].mag,
+      reserveAmmo: this.weaponStats[this.weaponId].reserve,
+      reloading: this.reloadTimer > 0,
+      isAiming: this.isAiming || this.mobileInput.aim,
+      ragdollActive: this.playerRagdollTimer > 0,
+      weaponStats: {
+        unarmed: { ...this.weaponStats.unarmed },
+        pistol: { ...this.weaponStats.pistol },
+        smg: { ...this.weaponStats.smg },
+        shotgun: { ...this.weaponStats.shotgun },
+        rifle: { ...this.weaponStats.rifle },
+        sniper: { ...this.weaponStats.sniper },
+        rpg: { ...this.weaponStats.rpg },
+      },
+      hitMarkerTimer: this.hitMarkerTimer,
+      killCount: this.killCount,
     });
   }
 
@@ -2464,6 +3109,10 @@ export class SolarisEngine {
     this.renderer.domElement.removeEventListener('webglcontextlost', this.handleContextLost);
     this.renderer.domElement.removeEventListener('webglcontextrestored', this.handleContextRestored);
 
+    this.tracers.forEach((tr) => {
+      tr.line.geometry.dispose();
+      (tr.line.material as THREE.Material).dispose();
+    });
     this.skidGeo?.dispose();
     this.skidMat?.dispose();
     this.envRT?.dispose();

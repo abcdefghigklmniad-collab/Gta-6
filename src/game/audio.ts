@@ -466,6 +466,123 @@ export class SolarisAudio {
     }
   }
 
+  public playGunshot(kind: 'unarmed' | 'pistol' | 'smg' | 'shotgun' | 'rifle' | 'sniper' | 'rpg'): void {
+    if (!this.ctx || !this.masterGain) return;
+    const now = this.ctx.currentTime;
+
+    if (kind === 'unarmed') {
+      const osc = this.ctx.createOscillator();
+      const g = this.ctx.createGain();
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(140, now);
+      osc.frequency.exponentialRampToValueAtTime(42, now + 0.09);
+      g.gain.setValueAtTime(0.16, now);
+      g.gain.exponentialRampToValueAtTime(0.001, now + 0.11);
+      osc.connect(g);
+      g.connect(this.masterGain);
+      osc.start(now);
+      osc.stop(now + 0.12);
+      return;
+    }
+
+    // Filtered noise burst for gunshot crack
+    const dur = kind === 'shotgun' ? 0.28 : kind === 'sniper' ? 0.34 : kind === 'rpg' ? 0.55 : kind === 'rifle' ? 0.16 : 0.11;
+    const bufSize = Math.floor(this.ctx.sampleRate * dur);
+    const buf = this.ctx.createBuffer(1, bufSize, this.ctx.sampleRate);
+    const data = buf.getChannelData(0);
+    for (let i = 0; i < bufSize; i++) {
+      data[i] = (Math.random() * 2 - 1) * Math.exp(-i / (bufSize * (kind === 'rpg' ? 0.65 : 0.22)));
+    }
+    const noise = this.ctx.createBufferSource();
+    noise.buffer = buf;
+
+    const filter = this.ctx.createBiquadFilter();
+    filter.type = kind === 'rpg' ? 'bandpass' : 'lowpass';
+    filter.frequency.setValueAtTime(
+      kind === 'sniper' ? 2800 : kind === 'shotgun' ? 1400 : kind === 'rpg' ? 680 : kind === 'rifle' ? 2200 : 1900,
+      now,
+    );
+    filter.frequency.exponentialRampToValueAtTime(kind === 'rpg' ? 180 : 280, now + dur);
+
+    const g = this.ctx.createGain();
+    const peak = kind === 'sniper' ? 0.42 : kind === 'shotgun' ? 0.38 : kind === 'rpg' ? 0.34 : kind === 'rifle' ? 0.28 : 0.22;
+    g.gain.setValueAtTime(peak, now);
+    g.gain.exponentialRampToValueAtTime(0.001, now + dur);
+
+    noise.connect(filter);
+    filter.connect(g);
+    g.connect(this.masterGain);
+    noise.start(now);
+
+    // Low-end punch oscillator
+    const osc = this.ctx.createOscillator();
+    const og = this.ctx.createGain();
+    osc.type = 'triangle';
+    osc.frequency.setValueAtTime(kind === 'sniper' ? 180 : kind === 'shotgun' ? 140 : 220, now);
+    osc.frequency.exponentialRampToValueAtTime(34, now + 0.09);
+    og.gain.setValueAtTime(kind === 'sniper' ? 0.3 : 0.18, now);
+    og.gain.exponentialRampToValueAtTime(0.001, now + 0.11);
+    osc.connect(og);
+    og.connect(this.masterGain);
+    osc.start(now);
+    osc.stop(now + 0.12);
+  }
+
+  public playReload(): void {
+    if (!this.ctx || !this.masterGain) return;
+    const now = this.ctx.currentTime;
+    [0, 0.18].forEach((offset, idx) => {
+      const osc = this.ctx!.createOscillator();
+      const g = this.ctx!.createGain();
+      osc.type = 'square';
+      osc.frequency.setValueAtTime(idx === 0 ? 520 : 780, now + offset);
+      osc.frequency.exponentialRampToValueAtTime(idx === 0 ? 280 : 480, now + offset + 0.04);
+      g.gain.setValueAtTime(0.055, now + offset);
+      g.gain.exponentialRampToValueAtTime(0.001, now + offset + 0.055);
+      osc.connect(g);
+      g.connect(this.masterGain!);
+      osc.start(now + offset);
+      osc.stop(now + offset + 0.06);
+    });
+  }
+
+  public playExplosion(): void {
+    if (!this.ctx || !this.masterGain) return;
+    const now = this.ctx.currentTime;
+    const dur = 1.25;
+    const bufSize = Math.floor(this.ctx.sampleRate * dur);
+    const buf = this.ctx.createBuffer(1, bufSize, this.ctx.sampleRate);
+    const data = buf.getChannelData(0);
+    for (let i = 0; i < bufSize; i++) {
+      data[i] = (Math.random() * 2 - 1) * Math.exp(-i / (bufSize * 0.3));
+    }
+    const noise = this.ctx.createBufferSource();
+    noise.buffer = buf;
+    const flt = this.ctx.createBiquadFilter();
+    flt.type = 'lowpass';
+    flt.frequency.setValueAtTime(920, now);
+    flt.frequency.exponentialRampToValueAtTime(75, now + dur);
+    const g = this.ctx.createGain();
+    g.gain.setValueAtTime(0.55, now);
+    g.gain.exponentialRampToValueAtTime(0.001, now + dur);
+    noise.connect(flt);
+    flt.connect(g);
+    g.connect(this.masterGain);
+    noise.start(now);
+
+    const sub = this.ctx.createOscillator();
+    const sg = this.ctx.createGain();
+    sub.type = 'sine';
+    sub.frequency.setValueAtTime(95, now);
+    sub.frequency.exponentialRampToValueAtTime(20, now + 0.7);
+    sg.gain.setValueAtTime(0.42, now);
+    sg.gain.exponentialRampToValueAtTime(0.001, now + 0.75);
+    sub.connect(sg);
+    sg.connect(this.masterGain);
+    sub.start(now);
+    sub.stop(now + 0.78);
+  }
+
   public dispose(): void {
     try {
       this.ctx?.close();

@@ -87,6 +87,7 @@ export default function App() {
           onSkipCutscene={() => engineRef.current?.skipCutscene()}
           onInteract={() => engineRef.current?.triggerInteract()}
           onRespawn={() => engineRef.current?.respawnAfterFail()}
+          onSelectWeapon={(id) => engineRef.current?.selectWeapon(id)}
         />
       )}
 
@@ -95,12 +96,17 @@ export default function App() {
           inVehicle={hud.inVehicle}
           vehicleKind={hud.vehicleKind}
           interactPrompt={hud.interactPrompt}
+          isAiming={hud.isAiming}
           onInput={(partial) => engineRef.current?.setMobileInput(partial)}
           onInteract={() => engineRef.current?.triggerInteract()}
           onJump={() => engineRef.current?.triggerJump()}
           onCrouch={() => engineRef.current?.triggerCrouch()}
           onHorn={() => engineRef.current?.triggerHorn()}
           onLights={() => engineRef.current?.toggleHeadlights()}
+          onFire={() => engineRef.current?.triggerFire()}
+          onCycleWeapon={() => engineRef.current?.cycleWeapon(1)}
+          onReload={() => engineRef.current?.reloadWeapon()}
+          onToggleAim={() => engineRef.current?.toggleAim()}
         />
       )}
 

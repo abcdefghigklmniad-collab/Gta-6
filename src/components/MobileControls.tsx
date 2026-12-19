@@ -5,7 +5,10 @@ import {
   CarFront,
   ChevronLeft,
   ChevronRight,
+  Crosshair,
+  Flame,
   Lightbulb,
+  RotateCw,
   Volume2,
 } from 'lucide-react';
 import { VehicleKind } from '../game/types';
@@ -15,24 +18,34 @@ interface MobileControlsProps {
   inVehicle: boolean;
   vehicleKind: VehicleKind | null;
   interactPrompt: string | null;
+  isAiming: boolean;
   onInput: (partial: Partial<MobileInputState>) => void;
   onInteract: () => void;
   onJump: () => void;
   onCrouch: () => void;
   onHorn: () => void;
   onLights: () => void;
+  onFire: () => void;
+  onCycleWeapon: () => void;
+  onReload: () => void;
+  onToggleAim: () => void;
 }
 
 export function MobileControls({
   inVehicle,
   vehicleKind,
   interactPrompt,
+  isAiming,
   onInput,
   onInteract,
   onJump,
   onCrouch,
   onHorn,
   onLights,
+  onFire,
+  onCycleWeapon,
+  onReload,
+  onToggleAim,
 }: MobileControlsProps) {
   const [knob, setKnob] = useState({ x: 0, y: 0 });
   const stickRef = useRef<HTMLDivElement | null>(null);
@@ -216,37 +229,96 @@ export function MobileControls({
             </button>
           </div>
         ) : (
-          <div className="flex items-center gap-2.5">
-            <button
-              type="button"
-              aria-label="Crouch"
-              onClick={(e) => {
-                e.stopPropagation();
-                onCrouch();
-              }}
-              className="w-12 h-12 rounded-full hud-panel flex items-center justify-center text-[10px] font-bold text-[#f6f3ee] active:bg-white/20"
-            >
-              LOW
-            </button>
-            <button
-              type="button"
-              aria-label="Sprint"
-              {...holdBtn({ sprint: true }, { sprint: false })}
-              className="w-13 h-13 rounded-full hud-panel flex items-center justify-center text-[10px] font-bold text-[#fde68a] active:bg-[#f59e0b]/40"
-            >
-              RUN
-            </button>
-            <button
-              type="button"
-              aria-label="Jump"
-              onClick={(e) => {
-                e.stopPropagation();
-                onJump();
-              }}
-              className="w-14 h-14 rounded-full bg-[#f59e0b]/85 border border-[#fef3c7]/50 flex items-center justify-center text-[11px] font-bold text-[#0b1117] active:bg-[#fbbf24]"
-            >
-              JMP
-            </button>
+          <div className="flex flex-col items-end gap-2">
+            {/* Weapon controls row */}
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                aria-label="Switch weapon"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  onCycleWeapon();
+                }}
+                className="h-10 px-3 rounded-full hud-panel flex items-center text-[10px] font-bold text-[#fde68a] active:bg-[#f59e0b]/40"
+              >
+                WPN
+              </button>
+              <button
+                type="button"
+                aria-label="Reload weapon"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  onReload();
+                }}
+                className="w-10 h-10 rounded-full hud-panel flex items-center justify-center text-[#f6f3ee] active:bg-white/20"
+              >
+                <RotateCw className="w-4 h-4" />
+              </button>
+              <button
+                type="button"
+                aria-label="Aim"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  onToggleAim();
+                }}
+                className={`w-10 h-10 rounded-full hud-panel flex items-center justify-center ${
+                  isAiming ? 'border-[#fde68a] text-[#fde68a]' : 'text-[#f6f3ee]'
+                }`}
+              >
+                <Crosshair className="w-4 h-4" />
+              </button>
+              <button
+                type="button"
+                aria-label="Fire weapon"
+                onPointerDown={(e) => {
+                  e.stopPropagation();
+                  onInput({ fire: true });
+                  onFire();
+                }}
+                onPointerUp={(e) => {
+                  e.stopPropagation();
+                  onInput({ fire: false });
+                }}
+                onPointerCancel={() => onInput({ fire: false })}
+                onPointerLeave={() => onInput({ fire: false })}
+                className="w-14 h-14 rounded-full bg-[#ef4444]/90 border border-[#fecaca]/70 flex items-center justify-center text-white active:bg-[#f87171] shadow-lg"
+              >
+                <Flame className="w-6 h-6" />
+              </button>
+            </div>
+            {/* Movement actions row */}
+            <div className="flex items-center gap-2.5">
+              <button
+                type="button"
+                aria-label="Crouch"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  onCrouch();
+                }}
+                className="w-12 h-12 rounded-full hud-panel flex items-center justify-center text-[10px] font-bold text-[#f6f3ee] active:bg-white/20"
+              >
+                LOW
+              </button>
+              <button
+                type="button"
+                aria-label="Sprint"
+                {...holdBtn({ sprint: true }, { sprint: false })}
+                className="w-13 h-13 rounded-full hud-panel flex items-center justify-center text-[10px] font-bold text-[#fde68a] active:bg-[#f59e0b]/40"
+              >
+                RUN
+              </button>
+              <button
+                type="button"
+                aria-label="Jump"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  onJump();
+                }}
+                className="w-14 h-14 rounded-full bg-[#f59e0b]/85 border border-[#fef3c7]/50 flex items-center justify-center text-[11px] font-bold text-[#0b1117] active:bg-[#fbbf24]"
+              >
+                JMP
+              </button>
+            </div>
           </div>
         )}
       </div>

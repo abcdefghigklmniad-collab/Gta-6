@@ -1,12 +1,13 @@
 import { DistrictInfo, InteractiveZone, VehicleKind } from './types';
 
 export const WATER_Y = 0;
-export const WORLD_HALF = 560;
+export const WORLD_HALF = 760;
 export const ROAD_WIDTH = 14;
 export const BRIDGE_Z = 20;
 export const BRIDGE_X_START = 145;
 export const BRIDGE_X_END = 275;
 export const BRIDGE_HALF_WIDTH = 8.5;
+export const HOUSE_POS = { x: -315, z: -42 };
 
 export interface BoxCollider {
   minX: number;
@@ -52,18 +53,23 @@ export interface TrafficRoute {
 }
 
 export const DISTRICTS: DistrictInfo[] = [
-  { id: 'downtown', name: 'Downtown Skyline', x: -20, z: -40, radius: 135, color: '#38bdf8' },
-  { id: 'sunset', name: 'Sunset Deco Strip', x: 105, z: -20, radius: 110, color: '#f97316' },
-  { id: 'beach', name: 'Bayfront Beach', x: 148, z: -90, radius: 90, color: '#fbbf24' },
-  { id: 'suburbs', name: 'Palm Suburbs', x: -210, z: -40, radius: 120, color: '#84cc16' },
-  { id: 'airport', name: 'Solaris Airport', x: -10, z: -310, radius: 145, color: '#94a3b8' },
-  { id: 'forest', name: 'Pine Ridge Forest', x: -305, z: -295, radius: 150, color: '#22c55e' },
-  { id: 'bayou', name: 'Cypress Bayou', x: -290, z: 240, radius: 135, color: '#14b8a6' },
-  { id: 'port', name: 'Harbor Port', x: -15, z: 215, radius: 135, color: '#f59e0b' },
-  { id: 'marina', name: 'Marina Island', x: 345, z: 10, radius: 125, color: '#06b6d4' },
+  { id: 'downtown', name: 'Downtown Skyline', x: -20, z: -40, radius: 145, color: '#38bdf8' },
+  { id: 'sunset', name: 'Sunset Deco Strip', x: 105, z: -20, radius: 115, color: '#f97316' },
+  { id: 'beach', name: 'Bayfront Beach', x: 148, z: -90, radius: 95, color: '#fbbf24' },
+  { id: 'suburbs', name: 'Palm Suburbs', x: -210, z: -40, radius: 115, color: '#84cc16' },
+  { id: 'estates', name: 'Casa Solis Estates', x: -320, z: -42, radius: 105, color: '#f59e0b' },
+  { id: 'airport', name: 'Solaris Airport', x: -10, z: -315, radius: 155, color: '#94a3b8' },
+  { id: 'bluffs', name: 'Canyon Bluffs', x: -455, z: -320, radius: 145, color: '#a3e635' },
+  { id: 'forest', name: 'Pine Ridge Forest', x: -315, z: -320, radius: 145, color: '#22c55e' },
+  { id: 'bayou', name: 'Cypress Bayou', x: -310, z: 260, radius: 150, color: '#14b8a6' },
+  { id: 'port', name: 'Harbor Port', x: -15, z: 235, radius: 145, color: '#f59e0b' },
+  { id: 'south_docks', name: 'South Industrial Docks', x: -20, z: 385, radius: 120, color: '#fb923c' },
+  { id: 'marina', name: 'Marina Island', x: 355, z: 5, radius: 135, color: '#06b6d4' },
+  { id: 'palm_key', name: 'Palm Key South', x: 390, z: 275, radius: 135, color: '#2dd4bf' },
 ];
 
 export const INTERACTIVE_ZONES: InteractiveZone[] = [
+  { id: 'our_house', kind: 'house', label: 'Casa Solis · Our House (Restock & Save)', x: HOUSE_POS.x + 18, z: HOUSE_POS.z, radius: 11, color: '#f59e0b' },
   { id: 'garage_dt', kind: 'garage', label: 'Coastline Customs', x: -75, z: 58, radius: 11, color: '#f59e0b' },
   { id: 'boutique_deco', kind: 'boutique', label: 'Deco Apparel', x: 68, z: -35, radius: 9, color: '#fb7185' },
   { id: 'diner_sub', kind: 'diner', label: 'Palms Diner', x: -158, z: -12, radius: 9, color: '#22c55e' },
@@ -72,16 +78,25 @@ export const INTERACTIVE_ZONES: InteractiveZone[] = [
   { id: 'marina_dock', kind: 'marina', label: 'Marina Boat Dock', x: 242, z: 68, radius: 12, color: '#06b6d4' },
   { id: 'helipad_port', kind: 'helipad', label: 'Port Helipad', x: 28, z: 235, radius: 13, color: '#eab308' },
   { id: 'helipad_air', kind: 'helipad', label: 'Airport Helipad', x: 88, z: -262, radius: 13, color: '#eab308' },
+  { id: 'helipad_palm', kind: 'helipad', label: 'Palm Key Helipad', x: 390, z: 275, radius: 13, color: '#eab308' },
   { id: 'safehouse_island', kind: 'safehouse', label: 'Key Safehouse', x: 345, z: -45, radius: 10, color: '#14b8a6' },
 ];
 
 export const ROAD_SEGMENTS: RoadSegment[] = [
+  // Outer West Coastal Highway & Casa Solis Estates loop
+  { x1: -380, z1: -220, x2: -380, z2: 140, width: ROAD_WIDTH, isHighway: true },
+  { x1: -380, z1: -180, x2: -240, z2: -180, width: ROAD_WIDTH, isHighway: true },
+  { x1: -380, z1: -80, x2: -240, z2: -80, width: ROAD_WIDTH },
+  { x1: -380, z1: 20, x2: -240, z2: 20, width: ROAD_WIDTH, isHighway: true },
+  { x1: -380, z1: 120, x2: -240, z2: 120, width: ROAD_WIDTH },
+  { x1: -292, z1: -180, x2: -292, z2: 120, width: 12 },
+
   // North-South avenues
-  { x1: -240, z1: -200, x2: -240, z2: 140, width: ROAD_WIDTH },
-  { x1: -120, z1: -220, x2: -120, z2: 240, width: ROAD_WIDTH },
-  { x1: -40, z1: -220, x2: -40, z2: 240, width: ROAD_WIDTH },
-  { x1: 40, z1: -220, x2: 40, z2: 220, width: ROAD_WIDTH },
-  { x1: 92, z1: -240, x2: 92, z2: 220, width: ROAD_WIDTH, isHighway: true },
+  { x1: -240, z1: -220, x2: -240, z2: 140, width: ROAD_WIDTH },
+  { x1: -120, z1: -220, x2: -120, z2: 390, width: ROAD_WIDTH },
+  { x1: -40, z1: -220, x2: -40, z2: 390, width: ROAD_WIDTH },
+  { x1: 40, z1: -220, x2: 40, z2: 390, width: ROAD_WIDTH },
+  { x1: 92, z1: -260, x2: 92, z2: 390, width: ROAD_WIDTH, isHighway: true },
 
   // East-West streets
   { x1: -260, z1: -180, x2: 105, z2: -180, width: ROAD_WIDTH, isHighway: true },
@@ -89,16 +104,19 @@ export const ROAD_SEGMENTS: RoadSegment[] = [
   { x1: -260, z1: 20, x2: 150, z2: 20, width: ROAD_WIDTH, isHighway: true },
   { x1: -260, z1: 120, x2: 105, z2: 120, width: ROAD_WIDTH },
   { x1: -140, z1: 220, x2: 105, z2: 220, width: ROAD_WIDTH, isHighway: true },
+  { x1: -140, z1: 385, x2: 105, z2: 385, width: ROAD_WIDTH, isHighway: true },
 
-  // Marina Island loop road
+  // Marina Island loop road & South Causeway to Palm Key South
   { x1: 270, z1: 20, x2: 395, z2: 20, width: ROAD_WIDTH },
   { x1: 315, z1: -95, x2: 315, z2: 105, width: ROAD_WIDTH },
   { x1: 315, z1: -95, x2: 395, z2: -95, width: ROAD_WIDTH },
-  { x1: 395, z1: -95, x2: 395, z2: 105, width: ROAD_WIDTH },
+  { x1: 395, z1: -95, x2: 395, z2: 280, width: ROAD_WIDTH },
   { x1: 315, z1: 105, x2: 395, z2: 105, width: ROAD_WIDTH },
+  { x1: 330, z1: 275, x2: 450, z2: 275, width: ROAD_WIDTH },
 
-  // Airport access connector
+  // Airport access & Canyon Bluff connector
   { x1: -40, z1: -260, x2: 92, z2: -260, width: ROAD_WIDTH },
+  { x1: -380, z1: -220, x2: -120, z2: -220, width: 12 },
 
   // Bayou scenic spur
   { x1: -240, z1: 120, x2: -240, z2: 215, width: 11 },
@@ -165,6 +183,11 @@ export const TRAFFIC_ROUTES: TrafficRoute[] = [
 export const PARKED_VEHICLES: ParkedVehicleSpawn[] = [
   // Hero sports car right next to starting spot on Sunset Strip
   { kind: 'sports', x: 85, z: -8, yaw: Math.PI, paint: '#f97316' },
+  // Personal fleet parked in Casa Solis driveway (Our House!)
+  { kind: 'sports', x: HOUSE_POS.x + 15, z: HOUSE_POS.z - 14, yaw: Math.PI / 2, paint: '#f43f5e' },
+  { kind: 'suv', x: HOUSE_POS.x + 15, z: HOUSE_POS.z + 14, yaw: Math.PI / 2, paint: '#f8fafc' },
+  { kind: 'motorcycle', x: HOUSE_POS.x + 22, z: HOUSE_POS.z - 6, yaw: Math.PI / 2, paint: '#fbbf24' },
+  // Across the state
   { kind: 'motorcycle', x: 102, z: -38, yaw: 0, paint: '#14b8a6' },
   { kind: 'suv', x: 52, z: -135, yaw: Math.PI / 2, paint: '#e2e8f0' },
   { kind: 'sports', x: -16, z: -55, yaw: Math.PI / 2, paint: '#ef4444' },
@@ -174,14 +197,17 @@ export const PARKED_VEHICLES: ParkedVehicleSpawn[] = [
   { kind: 'sports', x: 335, z: -32, yaw: Math.PI / 2, paint: '#0ea5e9' },
   { kind: 'motorcycle', x: -64, z: 48, yaw: -Math.PI / 2, paint: '#eab308' },
   { kind: 'police', x: 25, z: 32, yaw: Math.PI, paint: '#0f172a' },
+  { kind: 'truck', x: -68, z: 355, yaw: 0, paint: '#475569' },
   // Speedboats floating in the ocean/marina & bayou
   { kind: 'boat', x: 195, z: 88, yaw: 0, paint: '#f8fafc' },
   { kind: 'boat', x: 248, z: 82, yaw: -Math.PI / 2, paint: '#06b6d4' },
   { kind: 'boat', x: 195, z: -90, yaw: Math.PI, paint: '#f97316' },
   { kind: 'boat', x: -295, z: 245, yaw: Math.PI / 2, paint: '#84cc16' },
-  // Flyable helicopters at Port & Airport helipads
+  { kind: 'boat', x: 320, z: 235, yaw: Math.PI, paint: '#f43f5e' },
+  // Flyable helicopters at Port, Airport & Palm Key South
   { kind: 'helicopter', x: 28, z: 235, yaw: Math.PI, paint: '#1e293b' },
   { kind: 'helicopter', x: 88, z: -262, yaw: Math.PI, paint: '#f59e0b' },
+  { kind: 'helicopter', x: 390, z: 275, yaw: Math.PI, paint: '#06b6d4' },
 ];
 
 export const BUILDINGS: BuildingDef[] = [
@@ -221,6 +247,19 @@ export const BUILDINGS: BuildingDef[] = [
   // Marina Island Resort & Safehouse
   { x: 355, z: -48, w: 26, d: 22, h: 11, style: 'hotel', color: '#fef3c7', accent: '#14b8a6' },
   { x: 355, z: 65, w: 28, d: 22, h: 18, style: 'deco', color: '#e0f2fe', accent: '#06b6d4' },
+
+  // Neighboring luxury villas around Casa Solis Estates
+  { x: -340, z: -130, w: 22, d: 18, h: 9.5, style: 'house', color: '#f8fafc', accent: '#0f766e' },
+  { x: -340, z: 72, w: 22, d: 18, h: 9.5, style: 'house', color: '#fef3c7', accent: '#b45309' },
+
+  // South Industrial Docks Warehouses
+  { x: -85, z: 325, w: 46, d: 28, h: 16, style: 'industrial', color: '#475569', accent: '#f97316' },
+  { x: -12, z: 325, w: 50, d: 28, h: 18, style: 'industrial', color: '#334155', accent: '#38bdf8' },
+  { x: 52, z: 325, w: 32, d: 24, h: 14, style: 'industrial', color: '#52525b', accent: '#eab308' },
+
+  // Palm Key South Resort Tower
+  { x: 425, z: 242, w: 26, d: 24, h: 28, style: 'hotel', color: '#ffedd5', accent: '#06b6d4' },
+  { x: 425, z: 315, w: 24, d: 20, h: 14, style: 'deco', color: '#e0f2fe', accent: '#f43f5e' },
 ];
 
 export const STATIC_COLLIDERS: BoxCollider[] = [
@@ -231,6 +270,8 @@ export const STATIC_COLLIDERS: BoxCollider[] = [
     maxZ: b.z + b.d * 0.5,
     height: b.h,
   })),
+  // Casa Solis main residence back wall & upper wing collider (walk-in patio stays open!)
+  { minX: HOUSE_POS.x - 16, maxX: HOUSE_POS.x - 2, minZ: HOUSE_POS.z - 11, maxZ: HOUSE_POS.z + 11, height: 8, label: 'Casa Solis' },
   // Lighthouse tower
   { minX: 389, maxX: 401, minZ: 109, maxZ: 121, height: 34, label: 'Lighthouse' },
 ];
@@ -257,12 +298,26 @@ export function bridgeDeckHeightAt(x: number, z: number): number | null {
  */
 export function groundHeightAt(x: number, z: number): number {
   // Marina Island plateau
-  const iDx = (x - 355) / 88;
-  const iDz = (z - 5) / 135;
+  const iDx = (x - 355) / 96;
+  const iDz = (z - 5) / 145;
   const iDist = Math.sqrt(iDx * iDx + iDz * iDz);
-  if (iDist < 1.22) {
-    const islandBlend = 1 - smoothstep(0.72, 1.18, iDist);
+  if (iDist < 1.24) {
+    const islandBlend = 1 - smoothstep(0.74, 1.18, iDist);
     return -3.2 + islandBlend * 4.4;
+  }
+
+  // Palm Key South island (connected south of Marina Island!)
+  const pkDx = (x - 395) / 115;
+  const pkDz = (z - 275) / 115;
+  const pkDist = Math.sqrt(pkDx * pkDx + pkDz * pkDz);
+  if (pkDist < 1.24) {
+    const pkBlend = 1 - smoothstep(0.72, 1.18, pkDist);
+    return -3.2 + pkBlend * 4.4;
+  }
+
+  // Narrow sandy causeway landbridge connecting Marina Island to Palm Key South
+  if (x > 372 && x < 418 && z > 100 && z < 200) {
+    return 1.2;
   }
 
   // Mainland base height = 1.2m
@@ -275,38 +330,38 @@ export function groundHeightAt(x: number, z: number): number {
     h = 1.2 * (1 - t) + -3.8 * t;
   }
 
-  // South coastline slope past Harbor Port (around z = 258..296)
-  const southCoast = 262 + Math.cos(x * 0.01) * 12;
-  if (z > southCoast - 22) {
-    const t = smoothstep(southCoast - 22, southCoast + 32, z);
+  // South coastline slope pushed far south past South Industrial Docks (z = 445)
+  const southCoast = 445 + Math.cos(x * 0.008) * 18;
+  if (z > southCoast - 25) {
+    const t = smoothstep(southCoast - 25, southCoast + 35, z);
     h = Math.min(h, 1.2 * (1 - t) + -3.8 * t);
   }
 
-  // North coastline slope past Solaris Airport
-  const northCoast = -415 + Math.sin(x * 0.009) * 15;
-  if (z < northCoast + 25) {
-    const t = smoothstep(northCoast + 25, northCoast - 30, z);
+  // North coastline slope past Solaris Airport (z = -520)
+  const northCoast = -520 + Math.sin(x * 0.008) * 20;
+  if (z < northCoast + 28) {
+    const t = smoothstep(northCoast + 28, northCoast - 35, z);
     h = Math.min(h, 1.2 * (1 - t) + -3.8 * t);
   }
 
-  // West coastline fallback edge far beyond forest
-  if (x < -435) {
-    const t = smoothstep(-435, -495, x);
+  // West coastline fallback edge far beyond estates & canyon bluffs (x = -560)
+  if (x < -560) {
+    const t = smoothstep(-560, -630, x);
     h = Math.min(h, 1.2 * (1 - t) + -3.8 * t);
   }
 
-  // Pine Ridge Forest gentle hills (north-west)
-  if (x < -165 && z < -200 && h > 0.2) {
-    const fx = smoothstep(-165, -245, x);
-    const fz = smoothstep(-200, -275, z);
-    const ridge = Math.sin(x * 0.025) * Math.cos(z * 0.022) * 4.5 + 6.5;
+  // Pine Ridge Forest & Canyon Bluffs gentle hills (north-west)
+  if (x < -190 && z < -225 && h > 0.2) {
+    const fx = smoothstep(-190, -295, x);
+    const fz = smoothstep(-225, -310, z);
+    const ridge = Math.sin(x * 0.022) * Math.cos(z * 0.02) * 6.5 + 9.5;
     h += fx * fz * Math.max(0, ridge);
   }
 
   // Cypress Bayou Swamp shallow dark water pools (south-west)
-  if (x < -150 && x > -410 && z > 155 && z < 320 && h > -0.5) {
-    const bx = Math.min(smoothstep(-150, -205, x), 1 - smoothstep(-355, -410, x));
-    const bz = Math.min(smoothstep(155, 200, z), 1 - smoothstep(265, 320, z));
+  if (x < -165 && x > -465 && z > 155 && z < 365 && h > -0.5) {
+    const bx = Math.min(smoothstep(-165, -220, x), 1 - smoothstep(-400, -465, x));
+    const bz = Math.min(smoothstep(155, 200, z), 1 - smoothstep(300, 365, z));
     const basin = Math.sin(x * 0.045) * Math.cos(z * 0.045);
     h -= bx * bz * (1.25 + basin * 0.55);
   }

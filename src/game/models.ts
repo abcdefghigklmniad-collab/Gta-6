@@ -5,6 +5,7 @@ import {
   PROTAGONISTS,
   VehicleKind,
   VehicleStyle,
+  WeaponId,
 } from './types';
 
 export interface VehicleRig {
@@ -43,6 +44,9 @@ export interface CharacterRig {
   pantsMat: THREE.MeshStandardMaterial;
   hairMat: THREE.MeshStandardMaterial;
   faceMat: THREE.MeshStandardMaterial;
+  weaponAnchor: THREE.Group;
+  weaponMeshes: Partial<Record<WeaponId, THREE.Group>>;
+  muzzleFlash: THREE.Mesh;
 }
 
 /**
@@ -796,6 +800,123 @@ export function buildCharacterModel(
   const leftLeg = makeLeg(-0.13);
   const rightLeg = makeLeg(0.13);
 
+  // Right-hand 3D Weapon Anchor & full arsenal meshes (protagonists only to save ped draw calls)
+  const weaponAnchor = new THREE.Group();
+  weaponAnchor.position.set(0.02, -0.44, 0.08);
+  rightArm.add(weaponAnchor);
+  const weaponMeshes: Partial<Record<WeaponId, THREE.Group>> = {};
+
+  const flashMat = new THREE.MeshBasicMaterial({ color: '#fde68a', transparent: true, opacity: 0.95, depthWrite: false });
+  const muzzleFlash = new THREE.Mesh(new THREE.SphereGeometry(0.14, 6, 6), flashMat);
+  muzzleFlash.scale.set(0.9, 0.9, 2.2);
+  muzzleFlash.visible = false;
+  weaponAnchor.add(muzzleFlash);
+
+  if (protagonistId !== 'ped') {
+    const gunMetal = new THREE.MeshStandardMaterial({ color: '#27272a', metalness: 0.85, roughness: 0.25 });
+    const darkPoly = new THREE.MeshStandardMaterial({ color: '#111827', metalness: 0.2, roughness: 0.65 });
+    const woodMat = new THREE.MeshStandardMaterial({ color: '#713f12', roughness: 0.72, metalness: 0.05 });
+    const oliveMat = new THREE.MeshStandardMaterial({ color: '#3f6212', roughness: 0.6, metalness: 0.15 });
+    const scopeGlass = new THREE.MeshPhysicalMaterial({ color: '#0ea5e9', metalness: 0.9, roughness: 0.08, clearcoat: 1 });
+
+    // Pistol
+    const pistol = new THREE.Group();
+    const pSlide = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.075, 0.28), gunMetal);
+    pSlide.position.set(0, 0.04, 0.14);
+    const pGrip = new THREE.Mesh(new THREE.BoxGeometry(0.055, 0.14, 0.07), darkPoly);
+    pGrip.position.set(0, -0.05, 0.05);
+    pGrip.rotation.x = 0.22;
+    pistol.add(pSlide, pGrip);
+    pistol.visible = false;
+    weaponAnchor.add(pistol);
+    weaponMeshes.pistol = pistol;
+
+    // SMG
+    const smg = new THREE.Group();
+    const sBody = new THREE.Mesh(new THREE.BoxGeometry(0.07, 0.1, 0.42), darkPoly);
+    sBody.position.set(0, 0.04, 0.18);
+    const sBar = new THREE.Mesh(new THREE.CylinderGeometry(0.018, 0.018, 0.22, 8), gunMetal);
+    sBar.rotation.x = Math.PI / 2;
+    sBar.position.set(0, 0.05, 0.44);
+    const sMag = new THREE.Mesh(new THREE.BoxGeometry(0.04, 0.2, 0.06), gunMetal);
+    sMag.position.set(0, -0.09, 0.22);
+    smg.add(sBody, sBar, sMag);
+    smg.visible = false;
+    weaponAnchor.add(smg);
+    weaponMeshes.smg = smg;
+
+    // Shotgun
+    const shotgun = new THREE.Group();
+    const shRec = new THREE.Mesh(new THREE.BoxGeometry(0.075, 0.095, 0.34), gunMetal);
+    shRec.position.set(0, 0.04, 0.18);
+    const shBar = new THREE.Mesh(new THREE.CylinderGeometry(0.025, 0.025, 0.48, 8), gunMetal);
+    shBar.rotation.x = Math.PI / 2;
+    shBar.position.set(0, 0.065, 0.48);
+    const shPump = new THREE.Mesh(new THREE.BoxGeometry(0.078, 0.07, 0.18), woodMat);
+    shPump.position.set(0, 0.02, 0.44);
+    const shStock = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.12, 0.26), woodMat);
+    shStock.position.set(0, 0.0, -0.08);
+    shStock.rotation.x = 0.12;
+    shotgun.add(shRec, shBar, shPump, shStock);
+    shotgun.visible = false;
+    weaponAnchor.add(shotgun);
+    weaponMeshes.shotgun = shotgun;
+
+    // Assault Carbine
+    const rifle = new THREE.Group();
+    const rRec = new THREE.Mesh(new THREE.BoxGeometry(0.072, 0.105, 0.48), darkPoly);
+    rRec.position.set(0, 0.045, 0.22);
+    const rBar = new THREE.Mesh(new THREE.CylinderGeometry(0.017, 0.019, 0.38, 8), gunMetal);
+    rBar.rotation.x = Math.PI / 2;
+    rBar.position.set(0, 0.06, 0.6);
+    const rMag = new THREE.Mesh(new THREE.BoxGeometry(0.04, 0.2, 0.08), gunMetal);
+    rMag.position.set(0, -0.09, 0.26);
+    rMag.rotation.x = 0.16;
+    const rStock = new THREE.Mesh(new THREE.BoxGeometry(0.055, 0.11, 0.24), darkPoly);
+    rStock.position.set(0, 0.02, -0.1);
+    const rOptic = new THREE.Mesh(new THREE.BoxGeometry(0.048, 0.05, 0.14), gunMetal);
+    rOptic.position.set(0, 0.12, 0.2);
+    rifle.add(rRec, rBar, rMag, rStock, rOptic);
+    rifle.visible = false;
+    weaponAnchor.add(rifle);
+    weaponMeshes.rifle = rifle;
+
+    // Sniper Rifle
+    const sniper = new THREE.Group();
+    const snBody = new THREE.Mesh(new THREE.BoxGeometry(0.068, 0.09, 0.62), oliveMat);
+    snBody.position.set(0, 0.04, 0.25);
+    const snBar = new THREE.Mesh(new THREE.CylinderGeometry(0.016, 0.022, 0.68, 8), gunMetal);
+    snBar.rotation.x = Math.PI / 2;
+    snBar.position.set(0, 0.06, 0.85);
+    const snScope = new THREE.Mesh(new THREE.CylinderGeometry(0.032, 0.028, 0.34, 10), gunMetal);
+    snScope.rotation.x = Math.PI / 2;
+    snScope.position.set(0, 0.135, 0.28);
+    const snLens = new THREE.Mesh(new THREE.CircleGeometry(0.028, 10), scopeGlass);
+    snLens.position.set(0, 0.135, 0.455);
+    sniper.add(snBody, snBar, snScope, snLens);
+    sniper.visible = false;
+    weaponAnchor.add(sniper);
+    weaponMeshes.sniper = sniper;
+
+    // RPG-7 Launcher
+    const rpg = new THREE.Group();
+    const tube = new THREE.Mesh(new THREE.CylinderGeometry(0.052, 0.052, 1.05, 10), oliveMat);
+    tube.rotation.x = Math.PI / 2;
+    tube.position.set(0, 0.09, 0.26);
+    const grip = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.15, 0.06), woodMat);
+    grip.position.set(0, -0.02, 0.28);
+    const warhead = new THREE.Mesh(new THREE.ConeGeometry(0.088, 0.28, 10), new THREE.MeshStandardMaterial({ color: '#7f1d1d', roughness: 0.45, metalness: 0.4 }));
+    warhead.rotation.x = Math.PI / 2;
+    warhead.position.set(0, 0.09, 0.88);
+    const flare = new THREE.Mesh(new THREE.CylinderGeometry(0.072, 0.052, 0.16, 10), gunMetal);
+    flare.rotation.x = Math.PI / 2;
+    flare.position.set(0, 0.09, -0.32);
+    rpg.add(tube, grip, warhead, flare);
+    rpg.visible = false;
+    weaponAnchor.add(rpg);
+    weaponMeshes.rpg = rpg;
+  }
+
   return {
     group,
     torso,
@@ -810,6 +931,9 @@ export function buildCharacterModel(
     pantsMat,
     hairMat,
     faceMat,
+    weaponAnchor,
+    weaponMeshes,
+    muzzleFlash,
   };
 }
 

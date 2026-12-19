@@ -1,0 +1,11 @@
+{
+  "appId": "com.solariscoast.game",
+  "appName": "Solaris Coast",
+  "webDir": "dist",
+  "ios": {
+    "contentInset": "never",
+    "backgroundColor": "#0b1117",
+    "limitsNavigationsToAppBoundDomains": false,
+    "preferredContentMode": "mobile"
+  }
+}

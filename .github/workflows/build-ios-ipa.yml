@@ -3,58 +3,102 @@ name: Build iOS IPA (Unsigned for KSign)
 on:
   workflow_dispatch:
   push:
-    branches: [ main ]
+    branches: [ main, master ]
 
 jobs:
   build-ipa:
     runs-on: macos-latest
+    timeout-minutes: 30
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Setup Node.js
+      - name: Setup Node.js 22
         uses: actions/setup-node@v4
         with:
-          node-version: 20
+          node-version: '22'
 
-      - name: Install dependencies & build web app
+      - name: Show runner toolchain
         run: |
-          npm install
-          npm run build
+          node -v
+          npm -v
+          xcodebuild -version
+          pod --version || true
 
-      - name: Configure Capacitor iOS project
+      - name: Install dependencies (peer-dep safe)
         run: |
-          npm install @capacitor/core @capacitor/cli @capacitor/ios
-          if [ ! -f capacitor.config.ts ] && [ ! -f capacitor.config.json ]; then
-            npx cap init "Solaris Coast" "com.solariscoast.game" --web-dir dist
-          fi
-          if [ ! -d ios ]; then
-            npx cap add ios
-          fi
+          npm install --legacy-peer-deps --no-audit --no-fund
+
+      - name: Build production web bundle
+        run: |
+          npx vite build
+          test -f dist/index.html
+
+      - name: Install & sync Capacitor iOS (v6 CocoaPods stable)
+        run: |
+          npm install --legacy-peer-deps --no-audit --no-fund @capacitor/core@6 @capacitor/cli@6 @capacitor/ios@6
+          rm -rf ios
+          npx cap add ios
           npx cap sync ios
 
       - name: Build unsigned iOS app (arm64)
         working-directory: ios/App
         run: |
-          xcodebuild \
-            -project App.xcodeproj \
-            -scheme App \
-            -configuration Release \
-            -sdk iphoneos \
-            -arch arm64 \
-            CODE_SIGNING_ALLOWED=NO \
-            CODE_SIGNING_REQUIRED=NO \
-            CODE_SIGN_IDENTITY="" \
-            BUILD_DIR="$PWD/build"
+          set -euo pipefail
+          if [ -f Podfile ] && [ ! -d App.xcworkspace ]; then
+            pod install --repo-update
+          fi
+
+          if [ -d App.xcworkspace ]; then
+            echo "Building via App.xcworkspace"
+            xcodebuild \
+              -workspace App.xcworkspace \
+              -scheme App \
+              -configuration Release \
+              -sdk iphoneos \
+              -destination "generic/platform=iOS" \
+              -derivedDataPath "$PWD/DerivedData" \
+              ARCHS=arm64 \
+              ONLY_ACTIVE_ARCH=NO \
+              CODE_SIGNING_ALLOWED=NO \
+              CODE_SIGNING_REQUIRED=NO \
+              CODE_SIGN_IDENTITY="" \
+              IPHONEOS_DEPLOYMENT_TARGET=15.0 \
+              clean build
+          else
+            echo "Building via App.xcodeproj"
+            xcodebuild \
+              -project App.xcodeproj \
+              -scheme App \
+              -configuration Release \
+              -sdk iphoneos \
+              -destination "generic/platform=iOS" \
+              -derivedDataPath "$PWD/DerivedData" \
+              ARCHS=arm64 \
+              ONLY_ACTIVE_ARCH=NO \
+              CODE_SIGNING_ALLOWED=NO \
+              CODE_SIGNING_REQUIRED=NO \
+              CODE_SIGN_IDENTITY="" \
+              IPHONEOS_DEPLOYMENT_TARGET=15.0 \
+              clean build
+          fi
 
       - name: Package SolarisCoast.ipa
         run: |
+          set -euo pipefail
+          APP_PATH=$(find ios/App/DerivedData/Build/Products/Release-iphoneos -maxdepth 2 -name "*.app" | head -n 1)
+          echo "Found app bundle: $APP_PATH"
+          test -n "$APP_PATH"
+          rm -rf Payload SolarisCoast.ipa
           mkdir -p Payload
-          cp -r ios/App/build/Release-iphoneos/App.app Payload/
-          zip -r SolarisCoast.ipa Payload
+          cp -R "$APP_PATH" Payload/
+          zip -qry SolarisCoast.ipa Payload
+          ls -lh SolarisCoast.ipa
 
       - name: Upload downloadable IPA artifact
         uses: actions/upload-artifact@v4
         with:
           name: SolarisCoast-iOS-IPA
           path: SolarisCoast.ipa
+          if-no-files-found: error
+          retention-days: 30
