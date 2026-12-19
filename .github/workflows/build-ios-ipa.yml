@@ -1,0 +1,60 @@
+name: Build iOS IPA (Unsigned for KSign)
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [ main ]
+
+jobs:
+  build-ipa:
+    runs-on: macos-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+
+      - name: Install dependencies & build web app
+        run: |
+          npm install
+          npm run build
+
+      - name: Configure Capacitor iOS project
+        run: |
+          npm install @capacitor/core @capacitor/cli @capacitor/ios
+          if [ ! -f capacitor.config.ts ] && [ ! -f capacitor.config.json ]; then
+            npx cap init "Solaris Coast" "com.solariscoast.game" --web-dir dist
+          fi
+          if [ ! -d ios ]; then
+            npx cap add ios
+          fi
+          npx cap sync ios
+
+      - name: Build unsigned iOS app (arm64)
+        working-directory: ios/App
+        run: |
+          xcodebuild \
+            -project App.xcodeproj \
+            -scheme App \
+            -configuration Release \
+            -sdk iphoneos \
+            -arch arm64 \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY="" \
+            BUILD_DIR="$PWD/build"
+
+      - name: Package SolarisCoast.ipa
+        run: |
+          mkdir -p Payload
+          cp -r ios/App/build/Release-iphoneos/App.app Payload/
+          zip -r SolarisCoast.ipa Payload
+
+      - name: Upload downloadable IPA artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: SolarisCoast-iOS-IPA
+          path: SolarisCoast.ipa

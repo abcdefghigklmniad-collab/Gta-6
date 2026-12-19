@@ -1,0 +1,363 @@
+import { DistrictInfo, InteractiveZone, VehicleKind } from './types';
+
+export const WATER_Y = 0;
+export const WORLD_HALF = 560;
+export const ROAD_WIDTH = 14;
+export const BRIDGE_Z = 20;
+export const BRIDGE_X_START = 145;
+export const BRIDGE_X_END = 275;
+export const BRIDGE_HALF_WIDTH = 8.5;
+
+export interface BoxCollider {
+  minX: number;
+  maxX: number;
+  minZ: number;
+  maxZ: number;
+  height: number;
+  label?: string;
+}
+
+export interface RoadSegment {
+  x1: number;
+  z1: number;
+  x2: number;
+  z2: number;
+  width: number;
+  isHighway?: boolean;
+}
+
+export interface BuildingDef {
+  x: number;
+  z: number;
+  w: number;
+  d: number;
+  h: number;
+  style: 'skyscraper' | 'deco' | 'house' | 'industrial' | 'mall' | 'terminal' | 'hotel';
+  color: string;
+  accent?: string;
+  yaw?: number;
+}
+
+export interface ParkedVehicleSpawn {
+  kind: VehicleKind;
+  x: number;
+  z: number;
+  yaw: number;
+  paint?: string;
+}
+
+export interface TrafficRoute {
+  points: [number, number][];
+  closed: boolean;
+}
+
+export const DISTRICTS: DistrictInfo[] = [
+  { id: 'downtown', name: 'Downtown Skyline', x: -20, z: -40, radius: 135, color: '#38bdf8' },
+  { id: 'sunset', name: 'Sunset Deco Strip', x: 105, z: -20, radius: 110, color: '#f97316' },
+  { id: 'beach', name: 'Bayfront Beach', x: 148, z: -90, radius: 90, color: '#fbbf24' },
+  { id: 'suburbs', name: 'Palm Suburbs', x: -210, z: -40, radius: 120, color: '#84cc16' },
+  { id: 'airport', name: 'Solaris Airport', x: -10, z: -310, radius: 145, color: '#94a3b8' },
+  { id: 'forest', name: 'Pine Ridge Forest', x: -305, z: -295, radius: 150, color: '#22c55e' },
+  { id: 'bayou', name: 'Cypress Bayou', x: -290, z: 240, radius: 135, color: '#14b8a6' },
+  { id: 'port', name: 'Harbor Port', x: -15, z: 215, radius: 135, color: '#f59e0b' },
+  { id: 'marina', name: 'Marina Island', x: 345, z: 10, radius: 125, color: '#06b6d4' },
+];
+
+export const INTERACTIVE_ZONES: InteractiveZone[] = [
+  { id: 'garage_dt', kind: 'garage', label: 'Coastline Customs', x: -75, z: 58, radius: 11, color: '#f59e0b' },
+  { id: 'boutique_deco', kind: 'boutique', label: 'Deco Apparel', x: 68, z: -35, radius: 9, color: '#fb7185' },
+  { id: 'diner_sub', kind: 'diner', label: 'Palms Diner', x: -158, z: -12, radius: 9, color: '#22c55e' },
+  { id: 'nightclub_strip', kind: 'nightclub', label: 'Club Mirage', x: 68, z: -125, radius: 10, color: '#c084fc' },
+  { id: 'gas_hwy', kind: 'gas', label: 'Solis Fuel', x: -158, z: 85, radius: 11, color: '#38bdf8' },
+  { id: 'marina_dock', kind: 'marina', label: 'Marina Boat Dock', x: 242, z: 68, radius: 12, color: '#06b6d4' },
+  { id: 'helipad_port', kind: 'helipad', label: 'Port Helipad', x: 28, z: 235, radius: 13, color: '#eab308' },
+  { id: 'helipad_air', kind: 'helipad', label: 'Airport Helipad', x: 88, z: -262, radius: 13, color: '#eab308' },
+  { id: 'safehouse_island', kind: 'safehouse', label: 'Key Safehouse', x: 345, z: -45, radius: 10, color: '#14b8a6' },
+];
+
+export const ROAD_SEGMENTS: RoadSegment[] = [
+  // North-South avenues
+  { x1: -240, z1: -200, x2: -240, z2: 140, width: ROAD_WIDTH },
+  { x1: -120, z1: -220, x2: -120, z2: 240, width: ROAD_WIDTH },
+  { x1: -40, z1: -220, x2: -40, z2: 240, width: ROAD_WIDTH },
+  { x1: 40, z1: -220, x2: 40, z2: 220, width: ROAD_WIDTH },
+  { x1: 92, z1: -240, x2: 92, z2: 220, width: ROAD_WIDTH, isHighway: true },
+
+  // East-West streets
+  { x1: -260, z1: -180, x2: 105, z2: -180, width: ROAD_WIDTH, isHighway: true },
+  { x1: -260, z1: -80, x2: 105, z2: -80, width: ROAD_WIDTH },
+  { x1: -260, z1: 20, x2: 150, z2: 20, width: ROAD_WIDTH, isHighway: true },
+  { x1: -260, z1: 120, x2: 105, z2: 120, width: ROAD_WIDTH },
+  { x1: -140, z1: 220, x2: 105, z2: 220, width: ROAD_WIDTH, isHighway: true },
+
+  // Marina Island loop road
+  { x1: 270, z1: 20, x2: 395, z2: 20, width: ROAD_WIDTH },
+  { x1: 315, z1: -95, x2: 315, z2: 105, width: ROAD_WIDTH },
+  { x1: 315, z1: -95, x2: 395, z2: -95, width: ROAD_WIDTH },
+  { x1: 395, z1: -95, x2: 395, z2: 105, width: ROAD_WIDTH },
+  { x1: 315, z1: 105, x2: 395, z2: 105, width: ROAD_WIDTH },
+
+  // Airport access connector
+  { x1: -40, z1: -260, x2: 92, z2: -260, width: ROAD_WIDTH },
+
+  // Bayou scenic spur
+  { x1: -240, z1: 120, x2: -240, z2: 215, width: 11 },
+];
+
+export const TRAFFIC_LIGHT_POSITIONS: [number, number][] = [
+  [-40, -80],
+  [40, -80],
+  [92, -80],
+  [-40, 20],
+  [40, 20],
+  [92, 20],
+  [-40, 120],
+  [40, 120],
+];
+
+export const TRAFFIC_ROUTES: TrafficRoute[] = [
+  // Ocean Blvd & Downtown inner loop
+  {
+    closed: true,
+    points: [
+      [92, -180],
+      [92, 120],
+      [-40, 120],
+      [-40, -180],
+    ],
+  },
+  // Wide state loop
+  {
+    closed: true,
+    points: [
+      [92, -180],
+      [-240, -180],
+      [-240, 120],
+      [-120, 120],
+      [-120, 220],
+      [92, 220],
+    ],
+  },
+  // Bridge shuttle across to Marina Island
+  {
+    closed: true,
+    points: [
+      [-120, 20],
+      [395, 20],
+      [395, -95],
+      [315, -95],
+      [315, 20],
+      [-120, 20],
+    ],
+  },
+  // Suburbs & Midtown crosstown
+  {
+    closed: true,
+    points: [
+      [40, -80],
+      [-240, -80],
+      [-240, 20],
+      [40, 20],
+    ],
+  },
+];
+
+export const PARKED_VEHICLES: ParkedVehicleSpawn[] = [
+  // Hero sports car right next to starting spot on Sunset Strip
+  { kind: 'sports', x: 85, z: -8, yaw: Math.PI, paint: '#f97316' },
+  { kind: 'motorcycle', x: 102, z: -38, yaw: 0, paint: '#14b8a6' },
+  { kind: 'suv', x: 52, z: -135, yaw: Math.PI / 2, paint: '#e2e8f0' },
+  { kind: 'sports', x: -16, z: -55, yaw: Math.PI / 2, paint: '#ef4444' },
+  { kind: 'truck', x: -168, z: 72, yaw: 0, paint: '#f59e0b' },
+  { kind: 'suv', x: -175, z: -42, yaw: Math.PI, paint: '#334155' },
+  { kind: 'truck', x: -205, z: 195, yaw: 0.4, paint: '#3f6212' },
+  { kind: 'sports', x: 335, z: -32, yaw: Math.PI / 2, paint: '#0ea5e9' },
+  { kind: 'motorcycle', x: -64, z: 48, yaw: -Math.PI / 2, paint: '#eab308' },
+  { kind: 'police', x: 25, z: 32, yaw: Math.PI, paint: '#0f172a' },
+  // Speedboats floating in the ocean/marina & bayou
+  { kind: 'boat', x: 195, z: 88, yaw: 0, paint: '#f8fafc' },
+  { kind: 'boat', x: 248, z: 82, yaw: -Math.PI / 2, paint: '#06b6d4' },
+  { kind: 'boat', x: 195, z: -90, yaw: Math.PI, paint: '#f97316' },
+  { kind: 'boat', x: -295, z: 245, yaw: Math.PI / 2, paint: '#84cc16' },
+  // Flyable helicopters at Port & Airport helipads
+  { kind: 'helicopter', x: 28, z: 235, yaw: Math.PI, paint: '#1e293b' },
+  { kind: 'helicopter', x: 88, z: -262, yaw: Math.PI, paint: '#f59e0b' },
+];
+
+export const BUILDINGS: BuildingDef[] = [
+  // Downtown Skyline Glass Towers (between x=-112..32, z=-170..110)
+  { x: -82, z: -130, w: 32, d: 30, h: 78, style: 'skyscraper', color: '#3b6787', accent: '#f59e0b' },
+  { x: -82, z: -30, w: 34, d: 32, h: 96, style: 'skyscraper', color: '#2b4f6c', accent: '#38bdf8' },
+  { x: -82, z: 70, w: 28, d: 24, h: 14, style: 'mall', color: '#d6d3d1', accent: '#f59e0b' }, // Garage block adjacent
+  { x: 0, z: -130, w: 34, d: 30, h: 88, style: 'skyscraper', color: '#335c7d', accent: '#fb7185' },
+  { x: 0, z: -30, w: 38, d: 34, h: 112, style: 'skyscraper', color: '#1e3a52', accent: '#14b8a6' },
+  { x: 0, z: 70, w: 32, d: 28, h: 66, style: 'skyscraper', color: '#2f5370', accent: '#f59e0b' },
+
+  // Sunset Deco Strip (pastel hotels, clubs, restaurants facing beach at x=66)
+  { x: 66, z: -132, w: 22, d: 32, h: 24, style: 'deco', color: '#f4c7ab', accent: '#c084fc' }, // Club Mirage
+  { x: 66, z: -36, w: 22, d: 34, h: 30, style: 'deco', color: '#b5ead7', accent: '#fb7185' }, // Boutique & Hotel
+  { x: 66, z: 70, w: 24, d: 34, h: 36, style: 'hotel', color: '#fde68a', accent: '#14b8a6' },
+  { x: 66, z: 168, w: 24, d: 36, h: 28, style: 'hotel', color: '#fbcfe8', accent: '#f97316' },
+
+  // Residential Suburbs (houses between x=-230..-130)
+  { x: -182, z: -135, w: 18, d: 14, h: 8, style: 'house', color: '#f2e8dc', accent: '#b45309' },
+  { x: -152, z: -135, w: 16, d: 14, h: 7.5, style: 'house', color: '#e6ded2', accent: '#0f766e' },
+  { x: -206, z: -118, w: 16, d: 15, h: 7, style: 'house', color: '#d8e2dc', accent: '#9a3412' },
+  { x: -182, z: -32, w: 18, d: 15, h: 8, style: 'house', color: '#fce7d2', accent: '#b91c1c' },
+  { x: -152, z: -32, w: 18, d: 14, h: 6.5, style: 'mall', color: '#f8fafc', accent: '#22c55e' }, // Diner
+  { x: -206, z: -12, w: 17, d: 14, h: 7.5, style: 'house', color: '#e2e8f0', accent: '#0369a1' },
+  { x: -195, z: 68, w: 26, d: 22, h: 10, style: 'mall', color: '#e7e5e4', accent: '#f97316' }, // Shopping plaza
+  { x: -155, z: 88, w: 16, d: 12, h: 5.5, style: 'industrial', color: '#e2e8f0', accent: '#38bdf8' }, // Gas Station
+
+  // Industrial Harbor Port (z=140..205)
+  { x: -82, z: 168, w: 38, d: 22, h: 14, style: 'industrial', color: '#64748b', accent: '#f59e0b' },
+  { x: -20, z: 168, w: 42, d: 24, h: 16, style: 'industrial', color: '#475569', accent: '#06b6d4' },
+  { x: 24, z: 168, w: 24, d: 22, h: 12, style: 'industrial', color: '#52525b', accent: '#ef4444' },
+
+  // Solaris Airport Terminal & Hangars
+  { x: -12, z: -248, w: 58, d: 20, h: 15, style: 'terminal', color: '#e2e8f0', accent: '#38bdf8' },
+  { x: -95, z: -252, w: 34, d: 24, h: 13, style: 'industrial', color: '#94a3b8', accent: '#f59e0b' },
+
+  // Marina Island Resort & Safehouse
+  { x: 355, z: -48, w: 26, d: 22, h: 11, style: 'hotel', color: '#fef3c7', accent: '#14b8a6' },
+  { x: 355, z: 65, w: 28, d: 22, h: 18, style: 'deco', color: '#e0f2fe', accent: '#06b6d4' },
+];
+
+export const STATIC_COLLIDERS: BoxCollider[] = [
+  ...BUILDINGS.map((b) => ({
+    minX: b.x - b.w * 0.5,
+    maxX: b.x + b.w * 0.5,
+    minZ: b.z - b.d * 0.5,
+    maxZ: b.z + b.d * 0.5,
+    height: b.h,
+  })),
+  // Lighthouse tower
+  { minX: 389, maxX: 401, minZ: 109, maxZ: 121, height: 34, label: 'Lighthouse' },
+];
+
+function smoothstep(edge0: number, edge1: number, x: number): number {
+  const t = Math.max(0, Math.min(1, (x - edge0) / (edge1 - edge0)));
+  return t * t * (3 - 2 * t);
+}
+
+/**
+ * Computes arched bridge road deck height at world X, Z if on the bridge corridor.
+ */
+export function bridgeDeckHeightAt(x: number, z: number): number | null {
+  if (x >= BRIDGE_X_START && x <= BRIDGE_X_END && Math.abs(z - BRIDGE_Z) <= BRIDGE_HALF_WIDTH) {
+    const t = (x - BRIDGE_X_START) / (BRIDGE_X_END - BRIDGE_X_START);
+    return 1.2 + Math.sin(t * Math.PI) * 9.5;
+  }
+  return null;
+}
+
+/**
+ * Deterministic terrain elevation (Y up, sea level = 0).
+ * Used for grounding every building, tree, vehicle, actor, and camera!
+ */
+export function groundHeightAt(x: number, z: number): number {
+  // Marina Island plateau
+  const iDx = (x - 355) / 88;
+  const iDz = (z - 5) / 135;
+  const iDist = Math.sqrt(iDx * iDx + iDz * iDz);
+  if (iDist < 1.22) {
+    const islandBlend = 1 - smoothstep(0.72, 1.18, iDist);
+    return -3.2 + islandBlend * 4.4;
+  }
+
+  // Mainland base height = 1.2m
+  let h = 1.2;
+
+  // East coastline beach slope into Atlantic Ocean (around x = 148..178)
+  const eastCoast = 152 + Math.sin(z * 0.012) * 14;
+  if (x > eastCoast - 32) {
+    const t = smoothstep(eastCoast - 32, eastCoast + 26, x);
+    h = 1.2 * (1 - t) + -3.8 * t;
+  }
+
+  // South coastline slope past Harbor Port (around z = 258..296)
+  const southCoast = 262 + Math.cos(x * 0.01) * 12;
+  if (z > southCoast - 22) {
+    const t = smoothstep(southCoast - 22, southCoast + 32, z);
+    h = Math.min(h, 1.2 * (1 - t) + -3.8 * t);
+  }
+
+  // North coastline slope past Solaris Airport
+  const northCoast = -415 + Math.sin(x * 0.009) * 15;
+  if (z < northCoast + 25) {
+    const t = smoothstep(northCoast + 25, northCoast - 30, z);
+    h = Math.min(h, 1.2 * (1 - t) + -3.8 * t);
+  }
+
+  // West coastline fallback edge far beyond forest
+  if (x < -435) {
+    const t = smoothstep(-435, -495, x);
+    h = Math.min(h, 1.2 * (1 - t) + -3.8 * t);
+  }
+
+  // Pine Ridge Forest gentle hills (north-west)
+  if (x < -165 && z < -200 && h > 0.2) {
+    const fx = smoothstep(-165, -245, x);
+    const fz = smoothstep(-200, -275, z);
+    const ridge = Math.sin(x * 0.025) * Math.cos(z * 0.022) * 4.5 + 6.5;
+    h += fx * fz * Math.max(0, ridge);
+  }
+
+  // Cypress Bayou Swamp shallow dark water pools (south-west)
+  if (x < -150 && x > -410 && z > 155 && z < 320 && h > -0.5) {
+    const bx = Math.min(smoothstep(-150, -205, x), 1 - smoothstep(-355, -410, x));
+    const bz = Math.min(smoothstep(155, 200, z), 1 - smoothstep(265, 320, z));
+    const basin = Math.sin(x * 0.045) * Math.cos(z * 0.045);
+    h -= bx * bz * (1.25 + basin * 0.55);
+  }
+
+  return h;
+}
+
+/**
+ * Returns the surface Y an actor/vehicle drives or walks on, including bridge decks.
+ */
+export function surfaceHeightAt(x: number, z: number): number {
+  const bridgeY = bridgeDeckHeightAt(x, z);
+  const groundY = groundHeightAt(x, z);
+  if (bridgeY !== null && bridgeY >= groundY - 0.5) {
+    return bridgeY;
+  }
+  return groundY;
+}
+
+export function getDistrictAt(x: number, z: number): string {
+  let best = 'Atlantic Ocean';
+  let bestDist = Infinity;
+  for (const d of DISTRICTS) {
+    const dx = x - d.x;
+    const dz = z - d.z;
+    const dist = Math.sqrt(dx * dx + dz * dz);
+    if (dist < d.radius && dist < bestDist) {
+      bestDist = dist;
+      best = d.name;
+    }
+  }
+  if (best === 'Atlantic Ocean' && groundHeightAt(x, z) > 0.1) {
+    return 'Solaris Coast';
+  }
+  return best;
+}
+
+export function isOnRoad(x: number, z: number, pad = 0): boolean {
+  if (bridgeDeckHeightAt(x, z) !== null) return true;
+  for (const r of ROAD_SEGMENTS) {
+    const vx = r.x2 - r.x1;
+    const vz = r.z2 - r.z1;
+    const len2 = vx * vx + vz * vz;
+    if (len2 < 0.01) continue;
+    const t = Math.max(0, Math.min(1, ((x - r.x1) * vx + (z - r.z1) * vz) / len2));
+    const px = r.x1 + vx * t;
+    const pz = r.z1 + vz * t;
+    const dx = x - px;
+    const dz = z - pz;
+    const hw = r.width * 0.5 + pad;
+    if (dx * dx + dz * dz <= hw * hw) return true;
+  }
+  return false;
+}

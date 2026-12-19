@@ -1,0 +1,58 @@
+@import "tailwindcss";
+
+@theme {
+  --font-display: "Barlow Condensed", "Impact", sans-serif;
+  --font-sans: "Plus Jakarta Sans", -apple-system, BlinkMacSystemFont, sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, monospace;
+}
+
+:root {
+  color-scheme: dark;
+  --surface-panel: rgba(11, 17, 24, 0.86);
+  --surface-elevated: rgba(19, 27, 38, 0.94);
+  --border-subtle: rgba(255, 245, 232, 0.14);
+  --accent-sun: #f59e0b;
+  --accent-coral: #f97316;
+  --accent-ocean: #14b8a6;
+  --accent-danger: #ef4444;
+  --ink-primary: #f6f3ee;
+  --ink-muted: #b0bcc9;
+}
+
+html,
+body,
+#root {
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  padding: 0;
+  overflow: hidden;
+  background: #0b1117;
+  font-family: var(--font-sans);
+  touch-action: none;
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-touch-callout: none;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.font-display {
+  font-family: var(--font-display);
+}
+
+.font-mono-tabular {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+}
+
+.hud-panel {
+  background: var(--surface-panel);
+  border: 1px solid var(--border-subtle);
+}
+
+.safe-area-hud {
+  padding-top: max(12px, env(safe-area-inset-top));
+  padding-right: max(12px, env(safe-area-inset-right));
+  padding-bottom: max(12px, env(safe-area-inset-bottom));
+  padding-left: max(12px, env(safe-area-inset-left));
+}

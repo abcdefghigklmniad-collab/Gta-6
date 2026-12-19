@@ -1,0 +1,6 @@
+{
+  "name": "Solaris Coast",
+  "description": "An open-world coastal crime-action game engineered for mobile and desktop browsers with dynamic weather, vehicles, police pursuits, and a two-protagonist campaign.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
